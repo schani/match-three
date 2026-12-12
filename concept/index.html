@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>After Hours / Production stills</title>
+<style>
+@font-face{font-family:Display;src:url(../game/assets/display.woff2)}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:clamp(18px,4vw,64px);max-width:1320px;background:#070b0e;color:#f8fcff;font:16px/1.4 system-ui,sans-serif}
+h1,h2,figcaption,header a{font:normal 1.3rem Display,sans-serif;text-transform:uppercase;letter-spacing:.12em}
+h1{font-size:clamp(2.1rem,6vw,5rem);line-height:1;margin:0}
+header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #30404a;padding-bottom:20px}
+a{color:inherit;text-decoration:none}
+header a{color:#41e2ff;font-size:clamp(.95rem,2vw,1.35rem)}
+h2{margin:34px 0 13px;color:#a6b5bd;font-size:1rem}
+section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.6vw}
+figure{margin:0;min-width:0}
+video,img{display:block;width:100%;background:#030508}
+video{height:min(60vh,52vw);object-fit:contain}
+figcaption{font-size:clamp(.85rem,1.75vw,1.4rem);margin-top:8px}
+small{font:13px/1.5 system-ui;display:block;color:#92a5af;letter-spacing:normal;text-transform:none}
+.stills{grid-template-columns:repeat(6,minmax(0,1fr))}
+a:hover{color:#ff564e}
+@media(max-width:760px){.stills{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 12px}
+.motion{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:14px}
+.motion figure{flex:0 0 82%;scroll-snap-align:center}
+video{height:58svh}
+}
+</style></head><body>
+<header><h1>After Hours</h1><a href="../dist/index.html">Play ↗</a></header>
+<h2>Motion</h2>
+<section class="motion">
+<figure><video src="gameplay.mp4" preload="metadata" playsinline controls poster="cold-open.png"></video><figcaption>In-game capture<small>Three scenes with the game’s audio mix</small></figcaption></figure>
+<figure><video src="shockwave.mp4" preload="metadata" playsinline controls loop poster="daybreak.png"></video><figcaption>Shockwave<small>Kling study · Impact and chain lightning</small></figcaption></figure>
+<figure><video src="crossfire.mp4" preload="metadata" playsinline controls loop poster="violet-room.png"></video><figcaption>Crossfire<small>Kling study · Laser sweep and sparks</small></figcaption></figure>
+</section>
+<h2>Level concepts</h2>
+<section class="stills">
+<a href="cold-open.png"><figure><img alt="cold-open level concept" src="cold-open.png"><figcaption>01 / cold open</figcaption></figure></a>
+<a href="last-train.png"><figure><img alt="last-train level concept" src="last-train.png"><figcaption>02 / last train</figcaption></figure></a>
+<a href="violet-room.png"><figure><img alt="violet-room level concept" src="violet-room.png"><figcaption>03 / violet room</figcaption></figure></a>
+<a href="overdrive.png"><figure><img alt="overdrive level concept" src="overdrive.png"><figcaption>04 / overdrive</figcaption></figure></a>
+<a href="black-rain.png"><figure><img alt="black-rain level concept" src="black-rain.png"><figcaption>05 / black rain</figcaption></figure></a>
+<a href="daybreak.png"><figure><img alt="daybreak level concept" src="daybreak.png"><figcaption>06 / daybreak</figcaption></figure></a>
+</section></body></html>

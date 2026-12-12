@@ -1,0 +1,327 @@
+@font-face {
+  font-family: Display;
+  src: url('assets/display.woff2') format('woff2');
+  font-display: swap;
+}
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+:root {
+  color-scheme: dark;
+  --accent: #ff3038;
+  --shot: url('assets/cold-open.webp');
+  --road: url('assets/cold-open-road.webp');
+}
+body {
+  margin: 0;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: #040609;
+  color: #fff;
+  font-family: Display, 'Arial Narrow', sans-serif;
+  overscroll-behavior: none;
+  touch-action: manipulation;
+}
+.backdrop {
+  position: fixed;
+  inset: -12%;
+  background: var(--shot) center/cover;
+  opacity: 0.38;
+  filter: blur(52px) saturate(1.4);
+  pointer-events: none;
+}
+#game {
+  position: relative;
+  height: min(100vh, 224vw);
+  height: min(100dvh, 224vw);
+  width: min(100vw, 61vh);
+  width: min(100vw, 61dvh);
+  max-width: 780px;
+  container-type: size;
+  overflow: hidden;
+  isolation: isolate;
+  background: #02080b;
+  box-shadow: 0 0 90px #000b;
+  --head: clamp(36cqw, calc(53cqh - 45cqw), 61cqw);
+  --grid-top: calc(var(--head) + 10cqw);
+}
+#scene,
+.road,
+#effects,
+#board,
+#hud,
+footer,
+#message,
+#chain {
+  position: absolute;
+  left: 0;
+  width: 100%;
+}
+#scene {
+  top: 0;
+  height: var(--head);
+  background:
+    linear-gradient(transparent 84%, #02080b55),
+    var(--shot) 50% 46% / cover;
+}
+.road {
+  top: calc(var(--grid-top) + 97cqw);
+  bottom: 0;
+  background:
+    linear-gradient(#02080b, transparent 20%, #0002 48%, #000d 100%),
+    var(--road) center/100% 100%;
+}
+#hud,
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-transform: uppercase;
+  text-shadow: 0 2px 7px #000;
+}
+#hud {
+  height: 10cqw;
+  top: var(--head);
+  padding: 0 3.1cqw;
+  background: linear-gradient(110deg, #18080b88, #020708dd 46%, #0a151944);
+  font-size: 5.1cqw;
+  letter-spacing: 0.46cqw;
+  line-height: 1;
+}
+#moves {
+  margin-left: 1.7cqw;
+}
+#moves.low {
+  color: #ff4c46;
+}
+#goals,
+#goals span {
+  display: flex;
+  align-items: center;
+  gap: 1.4cqw;
+}
+#goals {
+  gap: 2.4cqw;
+}
+#goals canvas {
+  width: 6.4cqw;
+  height: 6.4cqw;
+}
+#goals .done {
+  opacity: 0.45;
+}
+#level {
+  position: absolute;
+  left: 47%;
+  top: 0;
+  transform: translateX(-50%);
+  font-size: 2.95cqw;
+  letter-spacing: 0.38cqw;
+  color: #d2dbdf;
+  height: 100%;
+  white-space: nowrap;
+}
+#board {
+  top: calc(var(--grid-top) - 1.4cqw);
+  height: 100cqw;
+  touch-action: none;
+  outline: none;
+  cursor: grab;
+}
+#board:active {
+  cursor: grabbing;
+}
+#effects {
+  top: 0;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+}
+#message,
+#chain {
+  text-align: center;
+  pointer-events: none;
+  text-transform: uppercase;
+  text-shadow:
+    0 1px 5px #000,
+    0 0 12px #000;
+  z-index: 2;
+}
+#message {
+  top: calc(var(--grid-top) + 98cqw);
+  font-size: 3.4cqw;
+  letter-spacing: 0.5cqw;
+}
+#chain {
+  top: calc(var(--head) - 11cqw);
+  font-size: 8cqw;
+  letter-spacing: 0.7cqw;
+  text-shadow:
+    0 0 14px var(--accent),
+    0 1px 5px black;
+}
+footer {
+  bottom: max(0px, calc(env(safe-area-inset-bottom) - 3cqw));
+  height: 12cqw;
+  padding: 0 1.15cqw 0 3.5cqw;
+  font-size: 4.05cqw;
+  letter-spacing: 1.1cqw;
+  z-index: 2;
+}
+#meter {
+  height: 2px;
+  flex: 1;
+  margin: 0 3cqw;
+  background: #ffffff60;
+}
+#meter i {
+  display: block;
+  width: 0;
+  height: 100%;
+  background: #fff;
+  box-shadow: 0 0 7px var(--accent);
+  transition: width 0.38s;
+}
+button {
+  font: inherit;
+  text-transform: uppercase;
+  color: inherit;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: 0;
+  letter-spacing: inherit;
+  touch-action: manipulation;
+}
+button:focus-visible {
+  outline: 1px solid #fff;
+  outline-offset: -3px;
+}
+button:active {
+  opacity: 0.62;
+}
+footer button {
+  height: 100%;
+  width: 11cqw;
+  display: grid;
+  place-items: center;
+}
+footer svg {
+  width: 5.8cqw;
+  height: 5.8cqw;
+  filter: drop-shadow(0 1px 3px black);
+}
+#sheet {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  color: white;
+  background:
+    linear-gradient(180deg, #0003, #03070beb 27%, #020709 84%),
+    var(--shot) center top/auto 42% no-repeat #05070a;
+  z-index: 3;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+#sheet[open] {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: stretch;
+  padding: 5cqw 7cqw max(6cqw, env(safe-area-inset-bottom));
+}
+#sheet h1 {
+  font-weight: 400;
+  font-size: 12cqw;
+  letter-spacing: 0.75cqw;
+  line-height: 1;
+  margin: 1.6cqw 0 3cqw;
+}
+small,
+.note {
+  font-size: 3.6cqw;
+  color: #eee;
+  letter-spacing: 0.6cqw;
+}
+#sheet button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 5cqw;
+  letter-spacing: 0.45cqw;
+  border-top: 1px solid #ffffff38;
+  min-height: 12.5cqw;
+  text-align: left;
+}
+#sheet button.primary {
+  background: white;
+  color: #06090e;
+  justify-content: center;
+  margin: 4cqw 0 3cqw;
+  font-size: 5.7cqw;
+}
+#sheet button span {
+  color: #adb9bf;
+  font-size: 4cqw;
+}
+#sheet button:hover {
+  color: var(--accent);
+}
+#sheet p {
+  font:
+    400 clamp(13px, 3.65cqw, 24px)/1.45 system-ui,
+    sans-serif;
+  color: #dce2e5;
+  margin: 1.6cqw 0;
+}
+#sheet img {
+  width: 24cqw;
+  height: 12cqw;
+  object-fit: cover;
+}
+#sheet button.chapter {
+  min-height: 16cqw;
+  justify-content: start;
+  gap: 4cqw;
+}
+#sheet button.chapter span {
+  margin-left: auto;
+}
+#sheet .stats {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 3cqw;
+  color: #b0c2c6;
+  letter-spacing: 0.4cqw;
+  font-size: 4cqw;
+}
+@media (max-aspect-ratio: 1/2) {
+  #scene {
+    background-position: 42% 50%;
+  }
+  #message {
+    top: calc(var(--grid-top) + 100cqw);
+  }
+}
+@media (min-aspect-ratio: 59/100) {
+  #message {
+    top: calc(var(--head) - 6cqw);
+  }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  #sheet p {
+    font-size: 3.6cqw;
+  }
+}

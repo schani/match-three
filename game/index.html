@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
+    />
+    <meta name="theme-color" content="#05080b" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>After Hours</title>
+    <link rel="icon" href="assets/icon.svg" />
+    <link rel="stylesheet" href="game.css" />
+  </head>
+  <body>
+    <div class="backdrop"></div>
+    <main id="game" aria-label="After Hours">
+      <div id="scene"></div>
+      <div class="road"></div>
+      <div id="hud">
+        <div>Moves <span id="moves">18</span></div>
+        <button id="level" aria-label="Choose scene"></button>
+        <div id="goals"></div>
+      </div>
+      <canvas
+        id="board"
+        tabindex="0"
+        aria-label="Puzzle. Swipe or select two neighbors to match three. Use the arrow keys to select and Shift with an arrow to swap."
+      ></canvas>
+      <canvas id="effects" aria-hidden="true"></canvas>
+      <div id="message" role="status"></div>
+      <div id="chain"></div>
+      <footer>
+        <span>After Hours</span>
+        <div id="meter"><i></i></div>
+        <button id="audio" aria-label="Sound"></button>
+        <button id="pause" aria-label="Pause">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M5 3h5v18H5zm9 0h5v18h-5z" /></svg>
+        </button>
+      </footer>
+      <dialog id="sheet" aria-labelledby="heading"></dialog>
+    </main>
+    <script type="module" src="main.mjs"></script>
+  </body>
+</html>

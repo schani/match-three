@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Match-three · Five art directions</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#161719;color:#f8f5ef;font:16px system-ui,sans-serif}
+header{padding:3vh 2vw 2vh;display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+h1{font-size:clamp(18px,2vw,30px);letter-spacing:-.035em;margin:0;font-weight:550}
+small,span{color:#b8b8b7;font-size:13px;font-variant-numeric:tabular-nums}
+main{display:flex;padding:0 2vw;gap:1vw;align-items:flex-start;justify-content:center}
+a{color:inherit;text-decoration:none;flex:0 0 min(18.4vw,38svh);display:block}
+img{display:block;width:100%;border-radius:12px}
+a:hover img,a:focus-visible img{outline:2px solid #fff;outline-offset:3px}
+h2{font-size:clamp(14px,1.2vw,20px);font-weight:550;letter-spacing:-.02em;margin:12px 0 0}
+span{margin-right:8px}small.mobile{display:none}
+@media (max-width:950px) {
+header{padding:2svh 5vw}
+main{overflow-x:auto;scroll-snap-type:x mandatory;justify-content:flex-start;padding:0 max(5vw,calc(50vw - 19svh)) 1rem;gap:4vw}
+a{flex-basis:min(90vw,38svh);scroll-snap-align:center}
+small.wide{display:none}small.mobile{display:block}h2{text-align:center;font-size:18px}
+}
+</style>
+<header><h1>Match-three</h1><small class="wide">Select a concept for full size</small><small class="mobile">Swipe to compare · Tap to open</small></header>
+<main><a href="01-tide-pool.png"><img src="01-tide-pool.png" alt="Tide Pool gameplay concept"><h2><span>01</span>Tide Pool</h2></a>
+<a href="02-syncopation.png"><img src="02-syncopation.png" alt="Syncopation gameplay concept"><h2><span>02</span>Syncopation</h2></a>
+<a href="03-midnight-ramen.png"><img src="03-midnight-ramen.png" alt="Midnight Ramen gameplay concept"><h2><span>03</span>Midnight Ramen</h2></a>
+<a href="04-the-orrery.png"><img src="04-the-orrery.png" alt="The Orrery gameplay concept"><h2><span>04</span>The Orrery</h2></a>
+<a href="05-mosswood.png"><img src="05-mosswood.png" alt="Mosswood gameplay concept"><h2><span>05</span>Mosswood</h2></a></main>
+</html>
