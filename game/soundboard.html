@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#090e10" />
+    <title>Soundboard · Fault Line</title>
+    <link rel="icon" href="terrain/icon.svg" />
+    <link rel="stylesheet" href="soundboard.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <div class="brand">
+          <svg viewBox="0 0 36 36" aria-hidden="true">
+            <path d="M5 23A14 14 0 0 1 29 9M31 13A14 14 0 0 1 8 28" stroke-width="4"/>
+            <path d="M1 29 19 14 17 20 35 7" />
+          </svg>
+          Fault Line
+        </div>
+        <h1>Soundboard</h1>
+        <a href="index.html">Play game <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12m-5-5 5 5-5 5"/></svg></a>
+      </div>
+    </header>
+    <div class="bar">
+      <div class="wrap">
+        <div class="status">
+          <canvas width="144" height="64" aria-hidden="true"></canvas>
+          <span id="now" role="status">Tap a sound</span>
+        </div>
+        <div class="volume">
+          <button id="mute" aria-label="Mute" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 9h4l5-4v14l-5-4H3z"/>
+              <path class="loud" d="M16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12"/>
+              <path class="muted" d="m16 10 5 5m0-5-5 5"/>
+            </svg>
+          </button>
+          <input aria-label="Volume" type="range" min="0" max="100" value="80" />
+        </div>
+        <button class="toggle" id="wet" aria-pressed="false" title="Submerge stone sounds">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2C10 6 5 10 5 14a7 7 0 1 0 14 0c0-4-5-8-7-12Zm-3 12q0 3 3 3"/></svg>
+          Underwater
+        </button>
+        <button id="stop" title="Stop all sounds (Esc)">Stop all</button>
+      </div>
+    </div>
+    <main class="wrap">
+      <section id="specials">
+        <div class="heading">
+          <h2>Charged stones</h2>
+          <button id="solo" class="toggle" aria-pressed="false" title="Hear special effects without the base fracture">Isolate effect</button>
+        </div>
+        <div class="grid" id="stones"></div>
+        <div class="grid" id="combos"></div>
+      </section>
+    </main>
+    <script type="module" src="soundboard.mjs"></script>
+  </body>
+</html>

@@ -1,1 +1,1 @@
-export const asset = (path) => globalThis.afterHoursAssets?.[path] ?? path
+export const asset = (path) => globalThis.faultAssets?.[path] ?? path

@@ -1,4 +1,4 @@
-const key = 'after-hours.1'
+const key = 'fault-line.1'
 export function readProgress() {
   try {
     return JSON.parse(localStorage.getItem(key)) || {}

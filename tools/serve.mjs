@@ -14,19 +14,26 @@ const wireless = Object.entries(networkInterfaces())
   )
 if (lan && !wireless) throw Error('No local Wi-Fi address available')
 const host = lan ? wireless.address : '127.0.0.1'
-const game = new URL('../dist/index.html', import.meta.url)
+const pages = new Map([
+  ['/', 'index.html'],
+  ['/index.html', 'index.html'],
+  ['/soundboard', 'soundboard.html'],
+  ['/soundboard.html', 'soundboard.html'],
+])
 const server = createServer((req, res) => {
-  if (req.url !== '/' && req.url !== '/index.html') {
+  const page = pages.get(req.url)
+  if (!page) {
     res.writeHead(404)
     res.end()
     return
   }
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
-  res.end(readFileSync(game))
+  res.end(readFileSync(new URL('../dist/' + page, import.meta.url)))
 })
 server.listen(port, host, async () => {
   const address = 'http://' + host + ':' + port + '/'
   console.log(address)
+  console.log('Soundboard · ' + address + 'soundboard')
   if (lan) {
     const { default: qr } = await import('qrcode')
     const { mkdirSync } = await import('node:fs')

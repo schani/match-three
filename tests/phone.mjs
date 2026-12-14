@@ -1,6 +1,8 @@
 import { chromium } from 'playwright-core'
+import { W, X, Y } from '../game/physics.mjs'
+import { specialRate } from '../game/special.mjs'
 import assert from 'node:assert/strict'
-import { hint, levels, play, won } from '../game/engine.mjs'
+import { extendChain, hint, levels, play, ended, createLevel, floodMs } from '../game/engine.mjs'
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 try {
   const page = await browser.newPage({
@@ -14,86 +16,175 @@ try {
   page.on('request', (r) => {
     if (/^https?:/.test(r.url())) errors.push('External request')
   })
-  await page.addInitScript(() => {
+  await page.addInitScript((specialRate) => {
     window.decoded = 0
+    window.specials = 0
+    window.splashes = []
+    const playSound = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer?.numberOfChannels === 2 && this.buffer.sampleRate === specialRate)
+        window.specials++
+      if (this.buffer?.numberOfChannels === 2 && this.buffer.sampleRate === 24000) {
+        const data = this.buffer.getChannelData(0)
+        if (!data.every(Number.isFinite) || !this.buffer.getChannelData(1).every(Number.isFinite))
+          throw new Error('Invalid splash samples')
+        if (data.some((v) => Math.abs(v) > 0.001)) window.splashes.push(this.buffer.duration)
+      }
+      return playSound.apply(this, args)
+    }
+    window.filters = []
+    const filter = BaseAudioContext.prototype.createBiquadFilter
+    BaseAudioContext.prototype.createBiquadFilter = function () {
+      const node = filter.call(this)
+      window.filters.push(node)
+      return node
+    }
     const decode = BaseAudioContext.prototype.decodeAudioData
     BaseAudioContext.prototype.decodeAudioData = async function (...args) {
       const pcm = await decode.apply(this, args)
       if (pcm.length > 0) window.decoded++
       return pcm
     }
-  })
+  }, specialRate)
   page.setDefaultTimeout(12000)
-  const state = () => page.evaluate(() => JSON.parse(localStorage.getItem('after-hours.1')).state)
+  const state = () => page.evaluate(() => JSON.parse(localStorage.getItem('fault-line.1')).state)
   const tap = async (i) => {
     const b = await page.locator('#board').boundingBox()
-    await page.touchscreen.tap(
-      b.x + (b.width * (72 + (i % 7) * 102)) / 756,
-      b.y + (b.width * (72 + Math.floor(i / 7) * 102)) / 756,
-    )
+    await page.touchscreen.tap(b.x + (b.width * X(i)) / W, b.y + (b.width * Y(i)) / W)
   }
-  const commit = async (a, b) => {
+  const commit = async (a, b, gesture) => {
     const before = await state(),
       expected = play(before, a, b)
-    await tap(a)
-    await tap(b)
+    if (gesture) await gesture(a, b)
+    else {
+      await tap(a)
+      await tap(b)
+    }
     await page.waitForFunction(
-      (m) => JSON.parse(localStorage.getItem('after-hours.1')).state.moves < m,
-      before.moves,
+      (points) => JSON.parse(localStorage.getItem('fault-line.1')).state.score > points,
+      before.score,
     )
-    assert.deepEqual(await state(), expected.s)
+    const after = await state()
+    if (before.phase === 'flood') {
+      const spent = expected.s.timeMs - after.timeMs
+      assert.ok(after.timeMs <= floodMs && spent > 0, 'The inflow continues between scoring waves')
+      assert.ok(after.elapsedMs > before.elapsedMs)
+      expected.s.timeMs = after.timeMs
+      expected.s.elapsedMs = after.elapsedMs
+    }
+    assert.deepEqual(after, expected.s)
   }
   await page.goto(new URL('../dist/index.html', import.meta.url).href)
+  await page.waitForSelector('#game:not(.loading)')
   const initial = await state()
+  assert.equal(initial.phase, 'flood')
+  assert.ok(await page.locator('.count').isHidden())
+  assert.equal(await page.locator('#goals').textContent(), '0 pts')
+  assert.equal(await page.locator('.legend span').textContent(), 'The Flood')
+  assert.ok(await page.locator('#sheet').isHidden())
+  const dev = page.locator('#flood-dev')
+  assert.ok(await dev.isHidden())
+  await page.keyboard.down('d')
+  await page.keyboard.down('d')
+  await page.keyboard.up('d')
+  await dev.filter({ hasText: '%/s' }).waitFor({ state: 'visible' })
+  const rise = async () => parseFloat((await dev.textContent()).split('+')[1])
+  const initialRise = await rise()
+  assert.ok(initialRise >= 1.481 && initialRise < 1.55)
+  // The fluid is simulated at rest and frozen while the player is in the pause menu.
+  const surface = () => page.evaluate(() => document.querySelector('#effects').toDataURL('image/png'))
+  const board = () => page.evaluate(() => document.querySelector('#board').toDataURL('image/png'))
+  const curtain = page.locator('#water')
+  await curtain.waitFor({ state: 'visible' })
+  const falls = () => page.screenshot({ clip: { x: 145, y: 58, width: 100, height: 128 } })
+  const original = await falls()
+  const initialBoard = await board()
+  const water = await surface()
+  await page.waitForTimeout(2100)
+  assert.ok((await rise()) > initialRise)
+  await page.keyboard.press('d')
+  assert.ok(await dev.isHidden())
+  assert.ok((await board()) === initialBoard)
+  assert.ok(!original.equals(await falls()))
+  await page.waitForTimeout(5600)
+  assert.ok((await board()) === initialBoard)
+  assert.equal(await page.locator('#message').textContent(), '')
+  assert.ok((await surface()) !== water)
+  await page.locator('#pause').tap()
+  const frozen = await surface()
+  await page.waitForTimeout(140)
+  assert.ok((await surface()) === frozen)
+  await page.getByRole('button', { name: 'Effects Full' }).tap()
+  await page.getByText('Resume', { exact: true }).tap()
+  await curtain.waitFor({ state: 'hidden' })
+  await page.locator('#pause').tap()
+  await page.getByRole('button', { name: 'Effects Reduced' }).tap()
+  await page.getByText('Resume', { exact: true }).tap()
+  await curtain.waitFor({ state: 'visible' })
   assert.equal(play(initial, 0, 1), null)
   await tap(0)
   await tap(1)
   await page.waitForTimeout(500)
-  assert.deepEqual(await state(), initial)
+  const idle = await state()
+  assert.ok(idle.timeMs < initial.timeMs)
+  assert.deepEqual(idle, { ...initial, timeMs: idle.timeMs, elapsedMs: idle.elapsedMs })
   const cdp = await page.context().newCDPSession(page)
-  const box = await page.locator('#board').boundingBox()
-  const point = (x) => [{ x: box.x + box.width * x, y: box.y + (box.height * 480) / 756 }]
-  for (const [type, touchPoints] of [
-    ['touchStart', point(0.5)],
-    ['touchMove', point(0.38)],
-    ['touchEnd', []],
-  ])
-    await cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
-  await page.waitForFunction(() => document.querySelector('#moves').textContent === '17')
-  await page.locator('#pause').tap()
-  await page.getByText('Resume', { exact: true }).tap()
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('after-hours.1')).state.moves === 17)
-  assert.deepEqual(await state(), play(initial, 31, 30).s)
-  assert.equal(await page.evaluate(() => window.decoded), 10)
-  console.log('Audio decoded. Invalid swaps, touch swipe, pause and resume passed.')
-  await page.locator('#audio').tap()
-  await page.reload()
-  assert.equal(await page.locator('#audio').getAttribute('aria-label'), 'Enable audio')
-  let s = await state()
-  assert.equal(s.bestChain, 3)
-  while (!won(s) && s.moves > 0) {
-    const next = hint(s.grid, [0])
-    await commit(...next)
-    s = await state()
+  const swipe = async (a, b) => {
+    const box = await page.locator('#board').boundingBox()
+    const point = (i) => [{ x: box.x + (box.width * X(i)) / W, y: box.y + (box.height * Y(i)) / W }]
+    for (const [type, touchPoints] of [
+      ['touchStart', point(a)],
+      ['touchMove', point(b)],
+      ['touchEnd', []],
+    ])
+      await cdp.send('Input.dispatchTouchEvent', { type, touchPoints })
   }
-  await page.locator('#sheet .primary').tap()
-  assert.equal((await state()).index, 1)
-  for (const i of [1, 2, 3, 4, 5]) {
+  await commit(31, 30, async (a, b) => {
+    await swipe(a, b)
+    await page.locator('#pause').tap()
+    await page.getByText('Resume', { exact: true }).tap()
+  })
+  assert.equal(await page.evaluate(() => window.specials), 3, 'two new stones and a cascade arc')
+  await commit(2, 9, swipe)
+  await commit(41, 34, swipe)
+  assert.equal(await page.evaluate(() => window.decoded), 11)
+  console.log('Audio decoded. Invalid swaps, horizontal and vertical swipes, pause and resume passed.')
+  await page.keyboard.press('d')
+  assert.ok(await dev.isVisible())
+  await page.locator('#audio').tap()
+  await page.locator('#pause').tap()
+  const paused = await state()
+  assert.equal(paused.bestChain, 3)
+  await page.waitForTimeout(1200)
+  assert.deepEqual(await state(), paused)
+  await page.reload()
+  await page.waitForSelector('#game:not(.loading)')
+  assert.equal(await page.locator('#audio').getAttribute('aria-label'), 'Enable audio')
+  assert.ok(await dev.isHidden())
+  assert.deepEqual(await state(), paused)
+  await page.getByText('Resume', { exact: true }).tap()
+  await commit(22, 23, swipe)
+  assert.equal(await page.evaluate(() => window.specials), 0, 'muted crystals')
+  assert.ok(!ended(await state()))
+  assert.equal(await page.locator('#goals').textContent(), (await state()).score.toLocaleString() + ' pts')
+  console.log('Continuous Flood, pause, reload and scoring passed')
+  for (const i of [1, 2, 3, 4]) {
     await page.setViewportSize(i % 2 ? { width: 375, height: 667 } : { width: 412, height: 915 })
-    if (i > 1) {
-      await page.locator('#level').tap()
-      await page.locator('.chapter').nth(i).tap()
-    }
+    await page.locator('#level').tap()
+    await page.locator('.chapter').nth(i).tap()
+    assert.ok(await curtain.isHidden())
     const l = await state()
     assert.equal(l.index, i)
+    assert.ok(await page.locator('.count').isVisible())
+    assert.equal(+await page.locator('#moves').textContent(), l.moves)
     const rects = await page.evaluate(() =>
-      ['#level', '#goals', '#board', 'footer'].map((sel) =>
+      ['.count', '#goals', '#board', 'footer'].map((sel) =>
         document.querySelector(sel).getBoundingClientRect().toJSON(),
       ),
     )
-    assert.ok(rects[0].right < rects[1].left && rects[2].bottom < rects[3].top)
+    assert.ok(rects[0].right < rects[1].left && rects[2].bottom <= rects[3].top + 1)
     await commit(
-      ...(i === 5
+      ...(i === 4
         ? [23, 24]
         : hint(
             l.grid,
@@ -102,6 +193,114 @@ try {
     )
     console.log(levels[i].title, 'passed')
   }
+  await page.locator('#level').tap()
+  await page.locator('.chapter').first().tap()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('fault-line.1')).state.index === 0)
+  const opening = play(await state(), 31, 30)
+  const linked = extendChain(opening, 1, 34, 41)
+  await swipe(31, 30)
+  const chain = page.locator('#chain')
+  await page.waitForFunction(() => document.querySelector('#chain').textContent.startsWith('×2'))
+  await swipe(33, 34)
+  await swipe(34, 41)
+  assert.match(await chain.textContent(), /×2/)
+  await page.waitForFunction(() => document.querySelector('#chain').textContent.startsWith('×3'))
+  await swipe(22, 23)
+  assert.match(await chain.textContent(), /×3/)
+  const expected = extendChain(linked, 2, 22, 23).s
+  await page.waitForFunction(
+    (score) => JSON.parse(localStorage.getItem('fault-line.1')).state.score === score,
+    expected.score,
+  )
+  const live = await state()
+  assert.ok(live.timeMs > 0 && live.timeMs <= floodMs)
+  assert.deepEqual(live, { ...expected, timeMs: live.timeMs, elapsedMs: live.elapsedMs })
+  console.log('Invalid gesture and live swaps during the second and third cascades passed')
+  const loadSave = async (state, quiet) => {
+    await page.locator('#pause').tap()
+    await page.evaluate(
+      ({ state, quiet }) => localStorage.setItem('fault-line.1', JSON.stringify({ state, quiet })),
+      { state, quiet },
+    )
+    await page.reload()
+    await page.getByText('Resume', { exact: true }).tap()
+  }
+  const stuck = { ...createLevel(0), seed: 3, score: 300, timeMs: 30500 }
+  stuck.grid = stuck.grid.map((_, i) => i % 5)
+  stuck.grid.splice(0, 4, 3, 3, 4, 3)
+  assert.ok(play(stuck, 2, 3).reshuffle)
+  await loadSave(stuck, false)
+  await commit(2, 3, async (a, b) => {
+    await swipe(a, b)
+    await page.getByText('No swaps  ·  Fresh stones').waitFor()
+    const remaining = () => page.locator('#meter i').evaluate((el) => parseFloat(el.style.width))
+    const before = await remaining()
+    await page.waitForTimeout(1100)
+    assert.ok((await remaining()) < before)
+  })
+  assert.ok(await page.locator('#sheet').isHidden())
+  await commit(...hint((await state()).grid), swipe)
+  console.log('Deadlock, continuous timer, full board refill and next swap passed')
+  await loadSave({ ...createLevel(0), timeMs: 25000 }, false)
+  await swipe(31, 30)
+  await page.waitForFunction(() => document.querySelector('#goals').textContent === '300 pts')
+  await page.locator('#pause').tap()
+  const interrupted = await state()
+  assert.equal(interrupted.score, 0)
+  assert.ok(interrupted.timeMs > 0 && interrupted.timeMs <= 25000)
+  await page.reload()
+  await page.getByText('Resume', { exact: true }).waitFor()
+  assert.deepEqual(await state(), interrupted)
+  await page.getByText('Resume', { exact: true }).tap()
+  await page.evaluate(() => {
+    const meter = document.querySelector('#meter i')
+    let before = parseFloat(meter.style.width)
+    new MutationObserver(() => {
+      const remaining = parseFloat(meter.style.width)
+      if (remaining > before) window.receded = true
+      before = remaining
+    }).observe(meter, { attributeFilter: ['style'] })
+  })
+  await commit(31, 30, swipe)
+  assert.ok(await page.evaluate(() => window.receded))
+  const splashes = await page.evaluate(() => window.splashes)
+  assert.ok(splashes.filter((duration) => duration === 0.5).length >= 3, 'continuous running water')
+  assert.ok(splashes.some((duration) => duration >= 0.8), 'rock entries')
+  assert.ok(splashes.some((duration) => duration < 0.2), 'returning droplets')
+  console.log('Cascade lowers the water and triggers rock splashes')
+  await loadSave({ ...createLevel(0), timeMs: 21500 }, false)
+  await swipe(31, 30)
+  await page.waitForFunction(() => document.querySelector('#goals').textContent === '300 pts')
+  await page.evaluate(() => {
+    const now = performance.now.bind(performance)
+    performance.now = () => now() + 60000
+  })
+  await page.getByText('Overwhelmed', { exact: true }).waitFor()
+  assert.equal((await state()).score, 300)
+  assert.equal((await state()).timeMs, 0)
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('fault-line.1')).best[0]), 300)
+  assert.ok(await page.evaluate(() => window.filters.some(f => f.type === 'lowpass' && f.frequency.value < 800)))
+  console.log('Submerged audio, timeout during a cascade and high score passed')
+  await page.locator('#sheet .primary').tap()
+  await loadSave({ ...createLevel(0), timeMs: 1800 }, true)
+  await page.getByText('Overwhelmed', { exact: true }).waitFor()
+  assert.equal((await state()).timeMs, 0)
+  await page.locator('#sheet .primary').tap()
+  assert.equal((await state()).phase, 'flood')
+  assert.deepEqual((await state()).goals, [])
+  assert.ok((await state()).timeMs > floodMs - 2000)
+  assert.ok(await page.locator('#sheet').isHidden())
+  console.log('Timeout and retry in reduced effects passed')
+  await page.addInitScript(() => {
+    const context = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (name, ...args) {
+      return name === 'webgl2' ? null : context.call(this, name, ...args)
+    }
+  })
+  await loadSave({ ...createLevel(0), timeMs: 23000 }, false)
+  await commit(31, 30, swipe)
+  assert.ok(await curtain.isHidden())
+  console.log('Submerged play without WebGL passed')
   assert.deepEqual(errors, [])
   console.log('No runtime errors or external requests')
 } finally {
