@@ -224,7 +224,6 @@ function start(state, resume = false) {
   save()
   if (ended(s)) openPanel('end')
   else if (timed && resume) openPanel('pause')
-  else if (timed) msg.textContent = 'Match stones to lower the water'
   return prepare()
 }
 function soundBtn() {

@@ -99,6 +99,7 @@ try {
   assert.equal(initial.phase, 'flood')
   assert.ok(await page.locator('.count').isHidden())
   assert.equal(await page.locator('#goals').textContent(), '0 pts')
+  assert.equal(await page.locator('#message').textContent(), '')
   assert.equal(await page.locator('#pause').count(), 0)
   const score = await page.locator('#goals').boundingBox()
   assert.ok(score.x + score.width > page.viewportSize().width * 0.93)
