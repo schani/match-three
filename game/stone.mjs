@@ -367,7 +367,6 @@ export function landscape(canvas, q, top, height, ratio) {
   if (q.level.wet) {
     c.drawImage(q.background, 0, 0, 887, 425, 0, 0, W, horizon)
     c.drawImage(q.background, 0, 425, 887, 986, 0, horizon, W, waterline - horizon)
-    c.drawImage(q.background, 0, 1411, 887, 363, 0, waterline, W, height - waterline)
     // Keep the center of the spillway exposed through the gap in the HUD.
     const shadow = c.createLinearGradient(0, 0, W, 0)
     for (const [offset, v] of [
@@ -391,11 +390,23 @@ export function landscape(canvas, q, top, height, ratio) {
       [0.89, '#02101b83'],
       [1, '#02101b00'],
     ])
-    fade(waterline, height - waterline, [
-      [0, '#05090b00'],
-      [0.55, '#0305093b'],
-      [1, '#020306ce'],
+    // The cliff drops away behind the last row of stones.
+    fade(waterline - S, S, [
+      [0, '#06172300'],
+      [0.62, '#061723ce'],
+      [1, '#093146'],
     ])
+    fade(waterline, height - waterline, [
+      [0, '#093146'],
+      [0.32, '#062337'],
+      [0.72, '#031323'],
+      [1, '#020a14'],
+    ])
+    const light = c.createRadialGradient(W * 0.48, waterline, 0, W * 0.48, waterline, W * 0.47)
+    light.addColorStop(0, '#24839952')
+    light.addColorStop(1, '#24839900')
+    c.fillStyle = light
+    c.fillRect(0, waterline - S, W, height - waterline + S)
     return
   }
   c.drawImage(q.texture, 0, 0, 887, q.top, 0, 0, W, horizon)

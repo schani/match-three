@@ -20,9 +20,9 @@ export function waterline(c, board, pool, low) {
     }
     c.restore()
   }
-  const tint = c.createLinearGradient(0, y, 0, W + 160)
+  const tint = c.createLinearGradient(0, y, 0, W + 90)
   tint.addColorStop(0, '#1c9abc44')
-  tint.addColorStop(0.8, '#01395c88')
+  tint.addColorStop(0.68, '#01395c88')
   tint.addColorStop(1, '#00669200')
   c.fillStyle = tint
   c.fill(edge)

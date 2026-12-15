@@ -292,7 +292,7 @@ try {
     performance.now = () => now() + 60000
   })
   await page.getByText('Overwhelmed', { exact: true }).waitFor()
-  assert.doesNotMatch(await page.locator('#sheet').textContent(), /Levels|How to play|\d+s left/i)
+  assert.doesNotMatch(await page.locator('#sheet').textContent(), /Fault Line|Levels|How to play|\d+s left/i)
   assert.equal((await state()).score, 300)
   assert.equal((await state()).timeMs, 0)
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('fault-line.1')).best[0]), 300)

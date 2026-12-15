@@ -353,10 +353,12 @@ footer {
   line-height: 1;
   margin: 1.6cqw 0 3cqw;
 }
+#sheet > :first-child {
+  margin-top: auto;
+}
 #sheet small {
   font-family: system-ui, sans-serif;
   text-transform: uppercase;
-  margin-top: auto;
   font-size: 3.2cqw;
   color: #eee;
   letter-spacing: 0.6cqw;

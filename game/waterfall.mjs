@@ -157,6 +157,14 @@ vec4 freeSurface(vec2 p, float t, int i, float u, vec4 nearCell, float front) {
   }
   return vec4(0.);
 }
+// Suspended flecks drift at different rates with distance from the camera.
+float marineSnow(vec2 p) {
+  vec3 seed = fract(floor(p).xyx*vec3(.1031,.11369,.13787));
+  seed += dot(seed,seed.yzx+19.19);
+  vec3 r = fract((seed.xxy+seed.yzz)*seed.zyx);
+  vec2 offset = fract(p)-(.12+.76*r.xy);
+  return r.z*r.z*exp(-dot(offset,offset)*mix(170.,700.,r.z));
+}
 // Trace a camera ray through the disturbed face of the rising pool.
 // The short waves ride on the longer wakes from falling stones.
 vec4 flood(vec2 p, float t, float depth, vec4 front) {
@@ -182,7 +190,8 @@ vec4 flood(vec2 p, float t, float depth, vec4 front) {
   vec2 scene = (hit+vec2(0.,top))/vec2(span,height);
   vec3 wall = textureLod(vista,scene,0.).rgb;
   vec4 stone = stoneAtUV(hit/span);
-  vec3 rock = mix(wall,stone.rgb,stone.a*(1.-step(span,hit.y)));
+  float solid = stone.a*(1.-step(span,hit.y));
+  vec3 rock = mix(wall,stone.rgb,solid);
   // Use the long-wave curvature for the ray footprint. Fine capillary
   // detail scatters light within a pixel instead of producing sharp caustics.
   vec3 k = sin(phase+large*1.4)*(.25*distance);
@@ -199,6 +208,24 @@ vec4 flood(vec2 p, float t, float depth, vec4 front) {
   vec3 through = rock*rock*transmittance*light + ambient*(1.-transmittance);
   through += vec3(.008,.025,.036)*(max(0.,focus-1.)*exp(-d*.0033)+.4*shafts);
   vec3 color = sqrt(max(vec3(0.),through));
+  // Beyond the cliff, only scattered light reaches the eye. The shafts
+  // spread out and lose contrast as they travel down from the surface.
+  float openWater = smoothstep(span-80.,span-12.,hit.y)*(1.-solid);
+  if(openWater>0.) {
+    float below = max(0.,p.y-span);
+    float sun = (p.x-.48*span)/(1.+below*.0016)-.23*below;
+    float rays = roll(vec2(sun*.0024+.009*t,.24+.00022*below+.008*t));
+    float veil = swell(vec2(sun*.0013-.011*t,.67+.00014*below));
+    float scatter = smoothstep(.36,.76,.65*rays+.35*veil);
+    float lightPath = exp(-.0038*below-.0016*d-.000009*sun*sun);
+    vec3 sea = wall*(.63+.31*exp(-.002*d));
+    sea += vec3(.035,.18,.225)*lightPath*(.25+scatter);
+    vec2 drift = p+.16*bend;
+    float flecks = marineSnow((drift-t*vec2(3.,5.))/33.)
+      + .45*marineSnow((drift+vec2(41.,-2.*t))/19.);
+    sea += ice*flecks*(.08+.47*lightPath*(.4+scatter));
+    color = mix(color,sea,openWater);
+  }
   // Entrained air remains visible just below breaking crests.
   float foam = smoothstep(.12,.76,front.b+.0016*abs(front.a)+small+.47*large);
   color *= 1.-.44*rim;

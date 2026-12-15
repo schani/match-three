@@ -286,7 +286,7 @@ function openPanel(name) {
     return b
   }
   const restart = () => start(createLevel(spillway, Math.floor(Math.random() * 4294967296)))
-  el('small', 'Fault Line')
+  if (!end) el('small', 'Fault Line')
   el('h1', end ? 'Overwhelmed' : level().title).id = 'heading'
   const stats = el('div', '', 'stats')
   for (const text of [
