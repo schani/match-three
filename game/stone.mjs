@@ -394,16 +394,16 @@ export function landscape(canvas, q, top, height, ratio) {
     fade(waterline - S, S, [
       [0, '#06172300'],
       [0.62, '#061723ce'],
-      [1, '#093146'],
+      [1, '#061f30'],
     ])
     fade(waterline, height - waterline, [
-      [0, '#093146'],
-      [0.32, '#062337'],
-      [0.72, '#031323'],
-      [1, '#020a14'],
+      [0, '#061f30'],
+      [0.32, '#031322'],
+      [0.72, '#010815'],
+      [1, '#01040a'],
     ])
     const light = c.createRadialGradient(W * 0.48, waterline, 0, W * 0.48, waterline, W * 0.47)
-    light.addColorStop(0, '#24839952')
+    light.addColorStop(0, '#24839927')
     light.addColorStop(1, '#24839900')
     c.fillStyle = light
     c.fillRect(0, waterline - S, W, height - waterline + S)

@@ -217,9 +217,9 @@ vec4 flood(vec2 p, float t, float depth, vec4 front) {
     float rays = roll(vec2(sun*.0024+.009*t,.24+.00022*below+.008*t));
     float veil = swell(vec2(sun*.0013-.011*t,.67+.00014*below));
     float scatter = smoothstep(.36,.76,.65*rays+.35*veil);
-    float lightPath = exp(-.0038*below-.0016*d-.000009*sun*sun);
+    float lightPath = exp(-.006*below-.0016*d-.000009*sun*sun);
     vec3 sea = wall*(.63+.31*exp(-.002*d));
-    sea += vec3(.035,.18,.225)*lightPath*(.25+scatter);
+    sea += vec3(.022,.12,.16)*lightPath*(.25+scatter);
     vec2 drift = p+.16*bend;
     float flecks = marineSnow((drift-t*vec2(3.,5.))/33.)
       + .45*marineSnow((drift+vec2(41.,-2.*t))/19.);
