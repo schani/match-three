@@ -100,6 +100,7 @@ try {
   assert.equal(await page.locator('.legend button').count(), 0)
   await page.getByRole('button', { name: 'Menu' }).tap()
   const repo = page.getByRole('link', { name: 'GitHub' })
+  assert.ok(await repo.locator('svg').isVisible())
   assert.equal(await repo.getAttribute('href'), 'https://github.com/schani/match-three')
   assert.equal(await repo.getAttribute('target'), '_blank')
   assert.equal(await page.locator('#heading').textContent(), 'The Spillway')

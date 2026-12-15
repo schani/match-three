@@ -1,6 +1,6 @@
 const scope = self.registration.scope
 const prefix = 'fault-line:' + scope + ':'
-const version = prefix + 'b63808c9a95db5e7'
+const version = prefix + '7a4c1290230c7fb6'
 const home = new URL('index.html', scope).href
 const assets = ["manifest.webmanifest","icons/180.png","icons/192.png","icons/512.png"]
 const files = [scope, ...assets.map((path) => new URL(path, scope).href)]
