@@ -174,7 +174,7 @@ footer {
 #hud {
   height: 11.5cqw;
   top: calc(var(--grid-top) - 11.5cqw);
-  padding: 0 2.6cqw 0 5.2cqw;
+  padding: 0 5.2cqw;
   font-size: 5.5cqw;
   line-height: 1;
 }
@@ -272,7 +272,6 @@ button:focus-visible {
 button:active {
   opacity: 0.65;
 }
-#pause,
 #map,
 #audio {
   width: 11.5cqw;
@@ -280,10 +279,6 @@ button:active {
   display: grid;
   place-items: center;
 }
-#pause {
-  margin-left: 4.5cqw;
-}
-#pause svg,
 #map svg,
 #audio svg {
   width: 5cqw;
@@ -397,7 +392,13 @@ footer {
   color: #eee;
   letter-spacing: 0.6cqw;
 }
-#sheet button {
+#sheet a {
+  color: inherit;
+  text-decoration: none;
+  text-transform: uppercase;
+}
+#sheet button,
+#sheet a {
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -415,11 +416,13 @@ footer {
   margin: 4cqw 0 3cqw;
   font-size: 4.9cqw;
 }
-#sheet button span {
+#sheet button span,
+#sheet a span {
   color: #adb9bf;
   font-size: 3.5cqw;
 }
-#sheet button:hover {
+#sheet button:hover,
+#sheet a:hover {
   color: var(--accent);
 }
 #sheet .stats {

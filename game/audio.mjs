@@ -1,30 +1,13 @@
-import { asset } from './media.mjs'
+import { asset, gains } from './media.mjs'
 import { dragRate, dragSound } from './drag.mjs'
 import { specialRate, specialSound } from './special.mjs'
 import { runningWater, splashRenderer, splashRate } from './splash.mjs'
-const gains = {
-  wind: 0.17,
-  dirge: 0.24,
-  grind: 0.44,
-  abrasion: 0.22,
-  land: 0.53,
-  fracture: 0.61,
-  scree: 0.24,
-  drum: 0.69,
-  rupture: 0.46,
-  horn: 0.7,
-  resonance: 0.29,
-}
-export const recordings = Object.keys(gains)
 const streamVolume = 1.62
 const renderSplashes = splashRenderer(),
   current = runningWater(),
   samples = new Map(),
-  loops = new Map(),
   bytes = new Map()
 let ctx,
-  monitor,
-  ready,
   master,
   music,
   bus,
@@ -50,8 +33,7 @@ function offlineMix() {
   jobs.clear()
 }
 
-// Keep sample generation off the render thread. The standalone soundboard
-// and browsers without workers can run the same generators synchronously.
+// Browsers without workers run the same generators synchronously.
 function generate(request, finish) {
   if (!synth) return finish()
   const id = ++serial
@@ -92,7 +74,7 @@ export function preloadSound() {
       URL.revokeObjectURL(url)
     }
   }
-  for (const name of recordings)
+  for (const name of Object.keys(gains))
     bytes.set(
       name,
       fetch(asset('foley/' + name + '.mp3'))
@@ -111,19 +93,14 @@ function sample(name, vol = 1, rate = 1, pan = 0, delay = 0, loop = false, outpu
   gain.gain.value = vol * gains[name] * trim
   src.connect(gain)
   if (loop) {
-    if (!monitor) loops.set(name, gain)
     gain.connect(music)
   } else if (ctx.createStereoPanner) {
     const p = ctx.createStereoPanner()
     p.pan.value = pan * 0.7
     gain.connect(p).connect(output)
   } else gain.connect(output)
-  monitor?.track(src)
-  src.start(ctx.currentTime + delay, loop || output === master ? 0 : offset)
+  src.start(ctx.currentTime + delay, loop ? 0 : offset)
   return { src, gain: gain.gain }
-}
-export function playRecording(name, loop = false) {
-  return sample(name, 1, 1, 0, 0, loop, master)
 }
 function playStereo([left, right], rate, output, time) {
   const buffer = ctx.createBuffer(2, left.length, rate)
@@ -132,7 +109,6 @@ function playStereo([left, right], rate, output, time) {
   const source = ctx.createBufferSource()
   source.buffer = buffer
   source.connect(output)
-  if (output !== stream) monitor?.track(source)
   source.start(time)
   return buffer.duration
 }
@@ -154,16 +130,9 @@ function streamLevel() {
   stream.gain.cancelScheduledValues(ctx.currentTime)
   stream.gain.setTargetAtTime(wet ? (paused ? 0.45 : streamVolume) : 0, ctx.currentTime, 0.14)
 }
-function ambience() {
-  for (const [name, gain] of loops) {
-    const on = name === 'dirge' || !wet
-    gain.gain.setTargetAtTime(on ? gains[name] * samples.get(name).trim : 0, ctx.currentTime, 0.27)
-  }
-}
 export function setLocation(isWet) {
   wet = !!isWet
   if (ctx) streamLevel()
-  ambience()
 }
 function decoded(name, buffer) {
   const pcm = buffer.getChannelData(0)
@@ -176,16 +145,15 @@ function decoded(name, buffer) {
     trim: Math.min(32, 0.93 / Math.max(0.02, peak)),
     offset: Math.max(0, i / buffer.sampleRate - 0.011),
   })
-  if (!monitor && ['wind', 'dirge'].includes(name)) {
-    sample(name, 0, 1, 0, 0, true)
-    ambience()
+  if (name === 'dirge') {
+    const loop = sample(name, 0, 1, 0, 0, true)
+    loop.gain.setTargetAtTime(gains[name] * samples.get(name).trim, ctx.currentTime, 0.27)
   }
 }
-export function unlock(on, preview) {
+export function unlock(on) {
   enabled = on
   if (!on || !(window.AudioContext || window.webkitAudioContext)) return
   if (!ctx) {
-    monitor = preview
     ctx = new (window.AudioContext || window.webkitAudioContext)()
     master = ctx.createGain()
     bus = ctx.createGain()
@@ -223,7 +191,7 @@ export function unlock(on, preview) {
       const x = (i - 2048) / 256
       return Math.abs(x) < 0.6 ? x : Math.sign(x) * (0.6 + 0.34 * Math.tanh((Math.abs(x) - 0.6) / 0.34))
     })
-    master.connect(scale).connect(peaks).connect(monitor ? monitor.output(ctx) : ctx.destination)
+    master.connect(scale).connect(peaks).connect(ctx.destination)
     // Early reflections from opposing canyon walls.
     for (const [latency, gain] of [
       [0.074, 0.13],
@@ -239,18 +207,15 @@ export function unlock(on, preview) {
       bass.connect(d).connect(filter).connect(v).connect(limiter)
       water.connect(d)
     }
-    ready = Promise.all(
-      Array.from(bytes, ([name, file]) =>
-        file
-          .then((b) => b && ctx.decodeAudioData(b))
-          .then((b) => b && decoded(name, b))
-          .catch(() => {}),
-      ),
-    )
+    for (const [name, file] of bytes)
+      file
+        .then((b) => b && ctx.decodeAudioData(b))
+        .then((b) => b && decoded(name, b))
+        .catch(() => {})
+    bytes.clear()
     mix(on, paused)
   }
   if (ctx.state !== 'running') ctx.resume().catch(() => {})
-  return ready
 }
 export function mix(on, isPaused) {
   enabled = on
@@ -272,7 +237,6 @@ function tone(output, hz, end, amp, duration, delay = 0) {
   envelope.gain.exponentialRampToValueAtTime(amp, t + 0.006)
   envelope.gain.exponentialRampToValueAtTime(0.0001, t + duration)
   wave.connect(envelope).connect(output)
-  monitor?.track(wave)
   wave.start(t)
   wave.stop(t + duration + 0.012)
 }
@@ -375,7 +339,6 @@ export function cue(id, n = 1, pan = 0, immersion = 0) {
     if (special) {
       if (job && !job.channels) job.triggered = true
       else playStereo(job?.channels ?? specialSound(wave, immersionAt), specialRate, bus, ctx.currentTime)
-      if (n.solo) return
     }
     const { depth } = wave
     const volume = wave.blasts.length ? 0.44 : special ? 0.78 : 1

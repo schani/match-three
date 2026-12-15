@@ -3,13 +3,14 @@ const prefix = 'fault-line:' + scope + ':'
 const version = prefix + '__VERSION__'
 const home = new URL('index.html', scope).href
 const assets = __ASSETS__
-const files = [home, ...assets.map((path) => new URL(path, scope).href)]
+const files = [scope, ...assets.map((path) => new URL(path, scope).href)]
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(version)
-      await cache.addAll(files.map((url) => new Request(url, { cache: 'reload' })))
+      // Revalidate the page the browser just downloaded and reuse its body on a 304.
+      await cache.addAll(files.map((url) => new Request(url, { cache: 'no-cache' })))
       await self.skipWaiting()
     })(),
   )
@@ -29,7 +30,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return
   const url = new URL(event.request.url)
   url.search = ''
-  const path = url.href === scope ? home : url.href
+  const path = url.href === home ? scope : url.href
   if (!files.includes(path)) return
   event.respondWith(
     (async () => {

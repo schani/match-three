@@ -8,14 +8,6 @@ export function readDrag() {
   } catch {}
   return 'Granite'
 }
-export function saveDrag(value) {
-  try {
-    localStorage.setItem(dragKey, value)
-    return true
-  } catch {
-    return false
-  }
-}
 
 const key = 'fault-line.1'
 export function readProgress() {

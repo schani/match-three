@@ -336,6 +336,14 @@ function openPanel(name) {
     quiet ? 'Reduced' : 'Full',
   )
   btn('Dev overlay', toggleDev, floodDev.hidden ? 'Off' : 'On').setAttribute('aria-pressed', String(!floodDev.hidden))
+  const repo = el('a', 'GitHub')
+  repo.href = 'https://github.com/schani/match-three'
+  repo.target = '_blank'
+  repo.rel = 'noopener noreferrer'
+  const arrow = document.createElement('span')
+  arrow.setAttribute('aria-hidden', 'true')
+  arrow.textContent = '↗'
+  repo.append(arrow)
   if (!sheet.open) sheet.show()
   for (const item of stage.children) if (item !== sheet) item.inert = true
   sheet.querySelector('button')?.focus({ preventScroll: true })
@@ -649,10 +657,9 @@ canvas.addEventListener('pointercancel', () => {
   drag = null
 })
 $('#audio').onclick = toggleAudio
-$('#pause').onclick = () => {
+$('#map').onclick = () => {
   if (!panel) openPanel('pause')
 }
-$('#map').onclick = $('#pause').onclick
 let cursor = 24
 document.addEventListener('keydown', (e) => {
   unlock(sound)

@@ -27,8 +27,6 @@ const pages = new Map([
   ]),
   ['/', 'index.html'],
   ['/index.html', 'index.html'],
-  ['/soundboard', 'soundboard.html'],
-  ['/soundboard.html', 'soundboard.html'],
 ])
 const server = createServer((req, res) => {
   const page = pages.get(req.url.split('?')[0])
@@ -43,7 +41,6 @@ const server = createServer((req, res) => {
 server.listen(port, host, async () => {
   const address = 'http://' + host + ':' + server.address().port + '/'
   console.log(address)
-  console.log('Soundboard · ' + address + 'soundboard')
   if (lan) {
     const { default: qr } = await import('qrcode')
     const { mkdirSync } = await import('node:fs')

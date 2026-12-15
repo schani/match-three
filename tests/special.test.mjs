@@ -1,7 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { ARC, COLUMN, NOVA, ROW, createLevel, play } from '../game/engine.mjs'
-import { stones, combos } from '../game/sounds.mjs'
 import { specialRate, specialSound } from '../game/special.mjs'
 
 const energy = (pcm) => pcm.reduce((sum, x) => sum + x * x, 0)
@@ -24,11 +23,17 @@ test('formation cues vary by mineral and ordinary matches add no cue', () => {
 
 test('charged stones and cascade arcs carry low impact energy', () => {
   const cutoff = 1 - Math.exp((-2 * Math.PI * 150) / specialRate)
-  for (const pad of [...stones.flatMap((s) => [s.form, s.fire]), ...combos]) {
-    const [sound] = render(pad.args(0, true).wave)
+  const waves = [play(createLevel(0), 31, 30).waves[2], play(createLevel(4), 23, 24).waves[0]]
+  for (const power of [ROW, COLUMN, NOVA, ARC]) {
+    const s = createLevel(0)
+    s.grid[23] += 5 * power
+    waves.push({ delay: 0, hit: [], blasts: [], create: new Map([[24, power * 5]]) }, play(s, 23, 24).waves[0])
+  }
+  for (const wave of waves) {
+    const [sound] = render(wave)
     let low = 0
     const bass = sound.map((x) => (low += cutoff * (x - low)))
-    assert.ok(energy(bass) > 0.3 * energy(sound), pad.label)
+    assert.ok(energy(bass) > 0.3 * energy(sound))
   }
 })
 

@@ -1,47 +1,15 @@
 import { W, S, P, X, Y, clamp, cells, swapProgress } from './physics.mjs'
 import { N, COUNT, COLUMN, NOVA, ARC, kind, power, GLASS } from './engine.mjs'
-import { asset } from './media.mjs'
+import { asset, faces, grain } from './media.mjs'
 import { gameCanvas } from './timing.mjs'
 
 // Each material uses several different faces sampled from its own concept painting.
-// Source coordinates are in the native 887 × 1774 texture space.
 const quarries = [
   {
     top: 425,
     base: 1444,
     names: ['rings', 'tridents', 'wedges', 'diamonds', 'bars'],
-    faces: [
-      [
-        [801, 588],
-        [210, 713],
-        [685, 1078],
-        [89, 1197],
-      ],
-      [
-        [326, 585],
-        [89, 712],
-        [687, 710],
-        [447, 833],
-      ],
-      [
-        [446, 592],
-        [327, 714],
-        [686, 837],
-        [805, 1081],
-      ],
-      [
-        [207, 586],
-        [564, 712],
-        [810, 834],
-        [446, 1199],
-      ],
-      [
-        [90, 587],
-        [566, 586],
-        [445, 715],
-        [569, 834],
-      ],
-    ],
+    faces,
   },
   {
     top: 439,
@@ -358,20 +326,23 @@ async function material(name) {
   await image.decode()
   return image
 }
-const minerals = material('charges')
-const bedrock = material('overburden')
 export async function loadQuarry(level, index) {
-  const texture = await (level.id === 'overburden' ? bedrock : material(level.id))
+  const [texture, minerals, bedrock, background, water] = await Promise.all([
+    material(level.id),
+    material('charges'),
+    material('overburden'),
+    level.wet && material('dam'),
+    level.wet && material('whitewater'),
+  ])
   const q = quarries[index]
   let rocks
-  const background = level.wet ? await material('dam') : texture
   return {
     ...q,
-    minerals: await minerals,
-    bedrock: await bedrock,
-    water: level.wet ? await material('whitewater') : null,
+    minerals,
+    bedrock,
+    water,
     texture,
-    background,
+    background: background || texture,
     level,
     get rocks() {
       return (rocks ??= q.faces.map((row, k) => row.map((pos, n) => rock(texture, pos, k * 4 + n, index))))
@@ -387,8 +358,6 @@ export function landscape(canvas, q, top, height, ratio) {
     waterline = top + W - 24
   c.fillStyle = '#060809'
   c.fillRect(0, 0, W, height)
-  c.drawImage(q.texture, 0, 0, 887, q.top, 0, 0, W, horizon)
-  c.drawImage(q.texture, 0, q.base, 887, 1680 - q.base, 0, waterline, W, height - waterline)
   const fade = (y, h, stops) => {
     const g = c.createLinearGradient(0, y, 0, y + h)
     for (const [t, color] of stops) g.addColorStop(t, color)
@@ -429,6 +398,8 @@ export function landscape(canvas, q, top, height, ratio) {
     ])
     return
   }
+  c.drawImage(q.texture, 0, 0, 887, q.top, 0, 0, W, horizon)
+  c.drawImage(q.texture, 0, q.base, 887, 1680 - q.base, 0, waterline, W, height - waterline)
   // Sample a strip of cliff for the dark recess exposed when stones leave the wall.
   c.drawImage(q.texture, 0, q.top - 154, 887, 153, 0, horizon - 1, W, 160)
   fade(horizon - 22, W + 102, [
@@ -615,13 +586,13 @@ export function boardView(element) {
       const tile = surface(128)
       const c = tile.getContext('2d')
       // Sample fresh fracture grain from the bare face of the Overburden slab.
-      c.drawImage(q.bedrock, 150, 156, 162, 133, 0, 0, 128, 128)
+      c.drawImage(q.bedrock, ...grain, 0, 0, 128, 128)
       const img = c.getImageData(0, 0, 128, 128)
       const d = img.data
       let seed = 307
-      const grain = () => (seed = Math.imul(seed, 48271) >>> 0) / 4294967296 - 0.5
+      const noise = () => (seed = Math.imul(seed, 48271) >>> 0) / 4294967296 - 0.5
       for (let i = 0; i < d.length; i += 4) {
-        const g = 13 + d[i + 1] * 1.09 + 63 * grain() + 25 * grain()
+        const g = 13 + d[i + 1] * 1.09 + 63 * noise() + 25 * noise()
         d[i] = g * 0.97
         d[i + 1] = g
         d[i + 2] = g * 1.04

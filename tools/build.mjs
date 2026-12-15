@@ -1,15 +1,65 @@
 import { build } from 'esbuild'
 import { createHash } from 'node:crypto'
-import { readFileSync, readdirSync, writeFileSync, mkdirSync } from 'node:fs'
-const types = { mp3: 'audio/mpeg', webp: 'image/webp', woff2: 'font/woff2', svg: 'image/svg+xml' }
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import sharp from 'sharp'
+import { faces, gains, grain } from '../game/media.mjs'
+
+const data = (type, bytes) => 'data:' + type + ';base64,' + bytes.toString('base64')
+const read = (path) => readFileSync('game/' + path)
 const files = {}
-for (const folder of ['terrain', 'foley'])
-  for (const file of readdirSync('game/' + folder)) {
-    const mime = types[file.split('.').pop()]
-    if (!mime) continue
-    const name = folder + '/' + file
-    files[name] = 'data:' + mime + ';base64,' + readFileSync('game/' + name).toString('base64')
-  }
+for (const name of Object.keys(gains)) {
+  const path = 'foley/' + name + '.mp3'
+  files[path] = data('audio/mpeg', read(path))
+}
+
+// Keep a pixel of padding around each 118px face for filtered edges.
+const size = 120
+const sheet = sharp(read('terrain/spillway.webp'))
+const tiles = []
+files.faces = faces.map((row, j) =>
+  row.map(([x, y], i) => {
+    const left = i * size,
+      top = j * size
+    const tile = sheet.clone().extract({ left: x - 60, top: y - 61, width: size, height: size })
+    tiles.push(
+      tile
+        .png()
+        .toBuffer()
+        .then((input) => ({ input, left, top })),
+    )
+    return [left + 60, top + 61]
+  }),
+)
+const atlas = sharp({
+  create: { width: size * faces[0].length, height: size * faces.length, channels: 3, background: 'black' },
+})
+files['terrain/spillway.webp'] = data(
+  'image/webp',
+  await atlas
+    .composite(await Promise.all(tiles))
+    .webp({ quality: 92 })
+    .toBuffer(),
+)
+const [left, top, width, height] = grain
+files.grain = [0, 0, width, height]
+files['terrain/overburden.webp'] = data(
+  'image/webp',
+  await sharp(read('terrain/overburden.webp'))
+    .extract({ left, top, width, height })
+    .webp({ quality: 90 })
+    .toBuffer(),
+)
+files['terrain/dam.webp'] = data('image/webp', read('terrain/dam.webp'))
+files['terrain/charges.webp'] = data(
+  'image/webp',
+  await sharp(read('terrain/charges.webp')).resize(480).webp({ quality: 90 }).toBuffer(),
+)
+// Only the green channel is sampled by the water shaders.
+files['terrain/whitewater.webp'] = data(
+  'image/webp',
+  await sharp(read('terrain/whitewater.webp')).extractChannel('green').webp({ quality: 60 }).toBuffer(),
+)
+
 mkdirSync('dist', { recursive: true })
 async function script(entry) {
   const js = await build({
@@ -22,56 +72,41 @@ async function script(entry) {
   })
   return js.outputFiles[0].text
 }
-async function bundle(page, entry, style, assets) {
-  const js = await script(entry)
-  let worker = ''
-  if (entry === 'main') {
-    worker += 'globalThis.faultWorker=' + JSON.stringify(await script('flow-worker')) + ';'
-    worker += 'globalThis.audioWorker=' + JSON.stringify(await script('audio-worker')) + ';'
-  }
-  const css = readFileSync('game/' + style + '.css', 'utf8').replace(
-    /url\(['"]([^'"]+)['"]\)/g,
-    (_, path) => {
-      const src =
-        path === 'icons/loader.jpg'
-          ? 'data:image/jpeg;base64,' + readFileSync('game/' + path).toString('base64')
-          : files[path]
-      return 'url("' + src + '")'
-    },
+const [main, flow, audio] = await Promise.all(['main', 'flow-worker', 'audio-worker'].map(script))
+const code =
+  'globalThis.faultAssets=' +
+  JSON.stringify(files) +
+  ';globalThis.faultWorker=' +
+  JSON.stringify(flow) +
+  ';globalThis.audioWorker=' +
+  JSON.stringify(audio) +
+  ';' +
+  main
+const css = read('game.css')
+  .toString()
+  .replace(/url\('([^']+)'\)/g, (_, path) => {
+    const mime = path.endsWith('.jpg') ? 'image/jpeg' : 'font/woff2'
+    return 'url("' + data(mime, read(path)) + '")'
+  })
+const html = read('index.html')
+  .toString()
+  .replace('<link rel="stylesheet" href="game.css" />', () => '<style>' + css + '</style>')
+  .replace('<script type="module" src="main.mjs"></script>', () => '<script>' + code + '</script>')
+  .replace(
+    '</body>',
+    () => '<!-- ' + read('terrain/font-license.txt').toString().replaceAll('--', '–') + ' -->\n</body>',
   )
-  const html = readFileSync('game/' + page + '.html', 'utf8')
-    .replace('terrain/icon.svg', files['terrain/icon.svg'])
-    .replace('<link rel="stylesheet" href="' + style + '.css" />', () => '<style>' + css + '</style>')
-    .replace(
-      '<script type="module" src="' + entry + '.mjs"></script>',
-      () => '<script>globalThis.faultAssets=' + JSON.stringify(assets) + ';' + worker + js + '</script>',
-    )
-    .replace(
-      '</body>',
-      () =>
-        '<!-- ' +
-        readFileSync('game/terrain/font-license.txt', 'utf8').replaceAll('--', '–') +
-        ' -->\n</body>',
-    )
-  if (
-    !html.includes('<style>') ||
-    !html.includes('globalThis.faultAssets=') ||
-    !html.includes('data:font/woff2')
-  )
-    throw Error('Missing inline asset')
-  writeFileSync('dist/' + page + '.html', html)
-  console.log(page + '.html · ' + Math.ceil(Buffer.byteLength(html) / 1024) + ' KiB single-file build')
-}
-await bundle('index', 'main', 'game', files)
-const recordings = Object.fromEntries(Object.entries(files).filter(([name]) => name.startsWith('foley/')))
-await bundle('soundboard', 'soundboard', 'soundboard', recordings)
+if (!html.includes('globalThis.faultAssets=') || !html.includes('data:font/woff2'))
+  throw Error('Missing inline asset')
+writeFileSync('dist/index.html', html)
+console.log('index.html · ' + Math.ceil(Buffer.byteLength(html) / 1024) + ' KiB single-file build')
 
 const assets = ['manifest.webmanifest', 'icons/180.png', 'icons/192.png', 'icons/512.png']
 mkdirSync('dist/icons', { recursive: true })
 const worker = readFileSync('game/sw.js', 'utf8')
 const hash = createHash('sha256').update(worker).update(readFileSync('dist/index.html'))
 for (const path of assets) {
-  const file = readFileSync('game/' + path)
+  const file = path.endsWith('.png') ? await sharp(read(path)).png({ palette: true }).toBuffer() : read(path)
   hash.update(file)
   writeFileSync('dist/' + path, file)
 }
