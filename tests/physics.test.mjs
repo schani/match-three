@@ -4,10 +4,23 @@ import { spillway, rows, columns, pitch, chutes, rim } from '../game/spillway.mj
 import { gorgeMap } from '../game/gorge.mjs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { W, X, Y, S, G, DT, cells, flow, wall, fly, collapse, collide } from '../game/physics.mjs'
+import { W, X, Y, S, G, DT, cells, flow, wall, fly, collapse, collide, impactGrid } from '../game/physics.mjs'
 function stone(i) {
   return { x: X(i), y: Y(i), w: 44, h: 46, corner: 14, vy: 0 }
 }
+test('impact bins cover adjacent cells, the board rim and freshly released drops', () => {
+  const grid = impactGrid()
+  const a = { x: 63, y: 64 }, b = { x: 64, y: 63 }, c = { x: W, y: W + 5 }
+  grid.add(a)
+  grid.add(c)
+  assert.deepEqual(grid.near(64, 64, 2), [a])
+  grid.add(b)
+  assert.deepEqual(new Set(grid.near(64, 64, 2)), new Set([a,b]))
+  assert.deepEqual(grid.near(W - 4, W, 10), [c])
+  grid.clear()
+  assert.deepEqual(grid.near(W, W, 10), [])
+})
+
 test('a full fracture partitions the original material without losing area', () => {
   for (const count of [3, 4, 5]) {
     const parts = cells(count, () => 0.537)

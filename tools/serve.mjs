@@ -14,24 +14,34 @@ const wireless = Object.entries(networkInterfaces())
   )
 if (lan && !wireless) throw Error('No local Wi-Fi address available')
 const host = lan ? wireless.address : '127.0.0.1'
+const types = {
+  html: 'text/html; charset=utf-8',
+  webmanifest: 'application/manifest+json',
+  js: 'text/javascript',
+  png: 'image/png',
+}
 const pages = new Map([
+  ...['manifest.webmanifest', 'sw.js', 'icons/180.png', 'icons/192.png', 'icons/512.png'].map((name) => [
+    '/' + name,
+    name,
+  ]),
   ['/', 'index.html'],
   ['/index.html', 'index.html'],
   ['/soundboard', 'soundboard.html'],
   ['/soundboard.html', 'soundboard.html'],
 ])
 const server = createServer((req, res) => {
-  const page = pages.get(req.url)
+  const page = pages.get(req.url.split('?')[0])
   if (!page) {
     res.writeHead(404)
     res.end()
     return
   }
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+  res.writeHead(200, { 'Content-Type': types[page.split('.').pop()], 'Cache-Control': 'no-store' })
   res.end(readFileSync(new URL('../dist/' + page, import.meta.url)))
 })
 server.listen(port, host, async () => {
-  const address = 'http://' + host + ':' + port + '/'
+  const address = 'http://' + host + ':' + server.address().port + '/'
   console.log(address)
   console.log('Soundboard · ' + address + 'soundboard')
   if (lan) {

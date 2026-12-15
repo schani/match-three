@@ -2,6 +2,10 @@ import { columns, rows } from './spillway.mjs'
 import { gorgeMap } from './gorge.mjs'
 import { slabVertex, slabFragment, slabIndices } from './slab.mjs'
 import { W } from './physics.mjs'
+import { sprayPass } from './spray.mjs'
+import { glassPass } from './glass.mjs'
+import { masonry } from './masonry.mjs'
+import { gameCanvas, waterScale } from './timing.mjs'
 import { resolution, rows as basinRows, spacing, cross, viewSlope } from './basin.mjs'
 
 // A full-screen triangle. Coordinates start at the top of the stage.
@@ -21,6 +25,10 @@ uniform float elapsed, top, height, span;
 uniform highp sampler2D waterline, wakes;
 uniform vec2 bounds;
 float sat(float x) { return clamp(x,0.,1.); }
+vec4 stoneAtUV(vec2 q) {
+  vec4 ink = textureLod(masonry,q,0.);
+  return vec4(ink.rgb/max(.001,ink.a),ink.a);
+}
 float swell(vec2 p) { return textureLod(froth,p,3.).g; }
 float roll(vec2 p) { return textureLod(froth,p,5.).g; }
 vec4 current(vec2 p) { return texture(field,vec2(p.x/span,(p.y+bounds.x)/bounds.y)); }
@@ -125,8 +133,8 @@ vec4 freeSurface(vec2 p, float t, int i, float u, vec4 nearCell, float front) {
       vec2 stoneAt = vec2(p.x,data.r);
       vec2 mirror = stoneAt + vec2(reflected.x,-reflected.y)*z/max(.26,-reflected.z);
       vec2 bed = stoneAt + vec2(ray.x,-ray.y)*z/max(.32,-ray.z);
-      vec4 reflectedRock = textureLod(masonry,mirror/span,0.);
-      vec4 through = textureLod(masonry,bed/span,0.);
+      vec4 reflectedRock = stoneAtUV(mirror/span);
+      vec4 through = stoneAtUV(bed/span);
       vec2 skyUV = vec2(.5+.37*reflected.x+.43*(uv.x-.5),.94-.84*reflected.y);
       vec3 sky = textureLod(vista,skyUV*vec2(1.,(top-96.)/height),2.).rgb;
       vec3 walls = mix(vec3(.06,.115,.14),reflectedRock.rgb,reflectedRock.a);
@@ -173,7 +181,7 @@ vec4 flood(vec2 p, float t, float depth, vec4 front) {
   vec2 hit = p+bend;
   vec2 scene = (hit+vec2(0.,top))/vec2(span,height);
   vec3 wall = textureLod(vista,scene,0.).rgb;
-  vec4 stone = texture(masonry,hit/span);
+  vec4 stone = stoneAtUV(hit/span);
   vec3 rock = mix(wall,stone.rgb,stone.a*(1.-step(span,hit.y)));
   // Use the long-wave curvature for the ray footprint. Fine capillary
   // detail scatters light within a pixel instead of producing sharp caustics.
@@ -259,7 +267,7 @@ void main(){
 
   // A clear film crossing the exposed face. Use only the local water
   // thickness and pore saturation to change the dry material.
-  vec4 dry = texture(masonry,p/span);
+  vec4 dry = stoneAtUV(p/span);
   float ripple = advect(p,slip*.79,t,vec2(151.,249.),4.2);
   float fine = advect(p,slip*.59,t,vec2(103.,125.),3.8);
   vec2 texel=1./vec2(span,bounds.y);
@@ -289,7 +297,7 @@ void main(){
   vec3 n = normalize(vec3(-slope,1.));
   vec3 ray = refract(vec3(0.,0.,-1.),n,1./1.333);
   vec2 path = ray.xy * thickness / max(.2,-ray.z);
-  vec4 bottom = texture(masonry,(p+path)/span);
+  vec4 bottom = stoneAtUV((p+path)/span);
   vec3 base = mix(dry.rgb,bottom.rgb,bottom.a*coating);
   vec3 transmission = base*base*mix(vec3(1.),vec3(.51,.56,.61),moisture);
   transmission *= exp(-vec3(.043,.017,.009)*thickness);
@@ -409,10 +417,17 @@ function pipeline(gl) {
     routes.data,
   )
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-  let revision = -1
+  const board = masonry(gl, compile, slots[4])
+  const spray = sprayPass(gl, compile)
+  const glass = glassPass(gl, compile)
+  if (!board || !spray || !glass) return null
+  let uploaded
   return {
+    board,
+    spray,
+    glass,
     setup(vista, texture, map, y, h) {
-      gl.viewport(0, 0, gl.canvas.width, gl.canvas.height)
+      uploaded = null
       gl.useProgram(slab)
       gl.uniform1f(slabUniform('top'), y)
       gl.uniform1f(slabUniform('height'), h)
@@ -434,9 +449,27 @@ function pipeline(gl) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, map.width, map.height, 0, gl.RG, gl.UNSIGNED_BYTE, null)
     },
     draw(map, t, view, surface, { sample, ripples }) {
+      // Upload before drawing so the two water passes can share the same render target.
+      if (uploaded !== map) {
+        uploaded = map
+        gl.activeTexture(gl.TEXTURE8)
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, columns, rows, gl.RGBA, gl.FLOAT, surface)
+        gl.activeTexture(gl.TEXTURE2)
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, map.width, map.height, gl.RGBA, gl.UNSIGNED_BYTE, map.pixels)
+        gl.activeTexture(gl.TEXTURE3)
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, map.width, map.height, gl.RGBA, gl.UNSIGNED_BYTE, map.film)
+        gl.activeTexture(gl.TEXTURE5)
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, map.width, map.height, gl.RGBA, gl.UNSIGNED_BYTE, map.coat)
+        gl.activeTexture(gl.TEXTURE6)
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2)
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, map.width, map.height, gl.RG, gl.UNSIGNED_BYTE, map.motion)
+      }
+      gl.activeTexture(gl.TEXTURE9)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cross, basinRows, gl.RGBA, gl.FLOAT, sample())
+      gl.activeTexture(gl.TEXTURE10)
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, resolution, resolution, gl.RED, gl.UNSIGNED_BYTE, ripples)
+      board.render(view)
       gl.useProgram(slab)
-      gl.activeTexture(gl.TEXTURE8)
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, columns, rows, gl.RGBA, gl.FLOAT, surface)
       gl.uniform1f(slabTime, t)
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
       gl.enable(gl.DEPTH_TEST)
@@ -445,58 +478,70 @@ function pipeline(gl) {
       gl.disable(gl.DEPTH_TEST)
       gl.enable(gl.BLEND)
       gl.useProgram(program)
-      gl.activeTexture(gl.TEXTURE2)
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, map.width, map.height, gl.RGBA, gl.UNSIGNED_BYTE, map.pixels)
-      gl.activeTexture(gl.TEXTURE3)
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, map.width, map.height, gl.RGBA, gl.UNSIGNED_BYTE, map.film)
-      gl.activeTexture(gl.TEXTURE5)
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, map.width, map.height, gl.RGBA, gl.UNSIGNED_BYTE, map.coat)
-      gl.activeTexture(gl.TEXTURE6)
-      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 2)
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, map.width, map.height, gl.RG, gl.UNSIGNED_BYTE, map.motion)
-      if (revision !== view.revision) {
-        gl.activeTexture(gl.TEXTURE4)
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, view.canvas)
-        revision = view.revision
-      }
-      gl.activeTexture(gl.TEXTURE9)
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, cross, basinRows, gl.RGBA, gl.FLOAT, sample())
-      gl.activeTexture(gl.TEXTURE10)
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, resolution, resolution, gl.RED, gl.UNSIGNED_BYTE, ripples)
       gl.uniform1f(time, t)
       gl.drawArrays(gl.TRIANGLES, 0, 3)
     },
   }
 }
 
-export function waterfall(canvas, vista, view) {
+export function waterfall(element, vista, view) {
+  const canvas = gameCanvas(element)
   const gl = canvas.getContext('webgl2', { antialias: false, depth: true })
   let gpu = gl && pipeline(gl),
-    ready = false
+    ready = false, interior
+  // Leave the simulation, stone detail and UI alone when fill rate is limited.
+  const resolutionScale = waterScale()
+  function size(h, gap) {
+    const scale = resolutionScale(ready ? gap : 0)
+    const width = Math.round(Math.min(1050, vista.width) * scale)
+    if (ready && canvas.width === width) return
+    canvas.width = width
+    canvas.height = Math.round((width * h) / W)
+    gl.viewport(0, 0, width, canvas.height)
+  }
+  function attach() {
+    if (gpu && interior) gpu.board.reset(interior)
+    view.setPainter(interior && gpu?.board)
+  }
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault()
     gpu = null
-    canvas.hidden = true
+    attach()
+    element.hidden = true
   })
   canvas.addEventListener('webglcontextrestored', () => {
     gpu = pipeline(gl)
+    attach()
     ready = false
   })
   return {
-    hide() {
-      canvas.hidden = true
+    get hardware() {
+      return !!gpu
+    },
+    get independent() {
+      return !!gpu && canvas !== element
+    },
+    setBoard(texture) {
+      interior = texture
+      attach()
+      element.hidden = true
       ready = false
     },
-    render(map, texture, t, top, h, surface, pool) {
+    resize() {
+      element.hidden = true
+      ready = false
+    },
+    render(map, texture, t, top, h, surface, pool, elapsed, foam, drops, effects) {
       if (!gpu) return false
+      size(h, elapsed)
       if (!ready) {
-        canvas.width = Math.min(1050, vista.width)
-        canvas.height = Math.round((canvas.width * h) / W)
         gpu.setup(vista, texture, map, top, h)
         ready = true
       }
-      canvas.hidden = false
+      if (element.hidden) element.hidden = false
       gpu.draw(map, t, view, surface, pool)
+      gpu.spray(top, h, t, map.beads, foam, pool, view.stones, effects)
+      gpu.glass(drops, top, h)
       return true
     },
   }

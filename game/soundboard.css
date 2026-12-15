@@ -150,6 +150,43 @@ h2::after { content: ""; height: 1px; flex: 1; background: var(--line) }
   grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
   gap: var(--gap);
 }
+#drag { margin-top: 23px }
+#surfaces {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 12px;
+}
+#surfaces > div {
+  overflow: hidden;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: #10191c;
+}
+#surfaces > div:has(:disabled) { border-color: #edc68c99 }
+#surfaces .pad {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  padding: 14px clamp(6px, 1.6vw, 22px);
+  border: 0;
+  border-radius: 0;
+  font: 400 clamp(15px, 3.6vw, 21px)/1.2 Stone, Georgia, serif;
+}
+#surfaces small { grid-column: 2; color: #abbcbe; font: 500 13px system-ui }
+.choose {
+  width: 100%;
+  border-top: 1px solid var(--line);
+  min-height: 44px;
+  color: #cbdadd;
+  font-size: 13px;
+}
+.choose:disabled { color: var(--gold); background: #edc68c0e; cursor: default }
+@media (max-width: 600px) {
+  #surfaces .pad { gap: 6px }
+  #surfaces .pad::before { width: 8px; height: 10px }
+  #surfaces small { grid-column: span 2; font-size: 11px }
+  .choose { font-size: 12px }
+}
 #specials { margin-top: 23px }
 #stones { margin-top: 10px }
 #combos { margin-top: var(--gap); --cols: 2 }

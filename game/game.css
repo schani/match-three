@@ -26,6 +26,9 @@ body {
   overscroll-behavior: none;
   touch-action: manipulation;
 }
+@media (max-aspect-ratio: 3/5) {
+  .backdrop { display: none; }
+}
 .backdrop {
   position: fixed;
   inset: -12%;
@@ -47,6 +50,73 @@ body {
   background: #040608;
   box-shadow: 0 0 100px #000b;
   --grid-top: calc(54cqh - 49cqw);
+}
+#loader {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(ellipse at 50% 40%, #1b303aaa, transparent 56%),
+    repeating-linear-gradient(115deg, transparent 0 2px, #cceeff04 3px 4px, transparent 6px 10px),
+    #05080b;
+}
+#loader[hidden] {
+  display: none;
+}
+.seal {
+  width: clamp(100px, 29vmin, 155px);
+  aspect-ratio: 1;
+  position: relative;
+  border-radius: 50%;
+  background: center / cover url('icons/loader.jpg');
+  box-shadow: 0 10px 40px #000b, inset 0 0 10px 3px #000a;
+}
+.seal:after,
+.seal:before {
+  content: '';
+  position: absolute;
+  inset: -12%;
+  border-radius: 50%;
+  border: 1px solid #98cde136;
+}
+.seal:after {
+  background: conic-gradient(transparent 26%, #93d9ff80 44%, white 49%, transparent 50%,
+    transparent 76%, #fb5336 97%, #ffded0 99%, transparent);
+  mask: radial-gradient(closest-side, transparent calc(100% - 3px), black calc(100% - 2px));
+  animation: spin 1.65s linear infinite;
+}
+@keyframes spin {
+  to { transform: rotate(1turn); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .seal:after { animation: none; }
+}
+.title {
+  margin-top: clamp(40px, 11vmin, 60px);
+  font-size: clamp(22px, 6.7vmin, 35px);
+  letter-spacing: .29em;
+  padding-left: .29em;
+  text-transform: uppercase;
+  text-shadow: 0 4px 18px black;
+}
+.strata {
+  margin-top: 17px;
+  width: min(51vw, 260px);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #91afba99 45%, transparent 45% 55%, #91afba99 55%, transparent);
+}
+.strata:after {
+  content: '';
+  display: block;
+  width: 6px;
+  height: 6px;
+  margin: -2.5px auto;
+  transform: rotate(45deg);
+  background: #c54a34;
 }
 #game.loading {
   visibility: hidden;
@@ -109,7 +179,7 @@ footer {
   line-height: 1;
 }
 .spillway .count,
-#game:not(.spillway) #flood-dev {
+#game:not(.spillway) #rise {
   display: none;
 }
 #flood-dev {
@@ -123,7 +193,23 @@ footer {
   background: #02100eee;
   color: #a1ffdf;
   font: 600 clamp(10px, 3.1cqw, 16px)/1.4 ui-monospace, monospace;
+  white-space: nowrap;
+}
+#fps,
+#rise {
   white-space: pre;
+}
+.fps {
+  display: flex;
+  align-items: center;
+  gap: 1ch;
+}
+.fps i {
+  min-width: 76px;
+  flex: 1;
+  height: 7px;
+  background: linear-gradient(to right, #70f3cc var(--load, 0%), #22443e var(--load, 0%));
+  mask: repeating-linear-gradient(90deg, #000 0 4px, transparent 4px 6px);
 }
 .count {
   display: flex;
@@ -226,10 +312,8 @@ footer {
   height: 18cqw;
 }
 .legend {
-  position: relative;
   text-align: center;
   width: 70cqw;
-  pointer-events: auto;
 }
 .legend span {
   font-size: 4.8cqw;
@@ -237,24 +321,13 @@ footer {
   padding-left: 1.85cqw;
 }
 #level {
-  display: block;
-  width: 100%;
   font:
-    500 2.45cqw/1.3 system-ui,
+    500 2.92cqw/1.3 system-ui,
     sans-serif;
-  letter-spacing: 0.68cqw;
+  letter-spacing: 0.48cqw;
   color: #e1e3dd;
   margin-top: 1.2cqw;
   white-space: nowrap;
-}
-.spillway #level {
-  font-size: 2.92cqw;
-  letter-spacing: 0.48cqw;
-}
-#level:after {
-  content: '';
-  position: absolute;
-  inset: -2cqw 0;
 }
 #meter {
   position: absolute;
@@ -307,7 +380,7 @@ footer {
   flex-direction: column;
   justify-content: flex-start;
   align-items: stretch;
-  padding: 5cqw 7cqw max(6cqw, env(safe-area-inset-bottom));
+  padding: max(5cqw, env(safe-area-inset-top)) 7cqw max(6cqw, env(safe-area-inset-bottom));
 }
 #sheet h1 {
   font-weight: 400;
@@ -348,27 +421,6 @@ footer {
 }
 #sheet button:hover {
   color: var(--accent);
-}
-#sheet p {
-  font:
-    400 clamp(13px, 3.65cqw, 24px)/1.45 system-ui,
-    sans-serif;
-  color: #dce2e5;
-  margin: 1.6cqw 0;
-}
-#sheet img {
-  width: 21cqw;
-  height: 9.8cqw;
-  object-fit: cover;
-  object-position: center top;
-}
-#sheet button.chapter {
-  min-height: 16cqw;
-  justify-content: start;
-  gap: 4cqw;
-}
-#sheet button.chapter span {
-  margin-left: auto;
 }
 #sheet .stats {
   display: flex;

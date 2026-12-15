@@ -13,7 +13,7 @@ export const spraySpeed = (speed) => 0.5 * speed / Math.hypot(1, speed / 2600)
 
 // Displaced water reduces the weight of granite and adds inertia.
 // Quadratic drag scales with projected area / mass, hence inversely with radius.
-const densityRatio = 1000 / 2650
+export const densityRatio = 1000 / 2650
 function gravity(g, f) {
   const displaced = f * densityRatio
   return (g * (1 - displaced)) / (1 + 0.5 * displaced)
@@ -22,6 +22,9 @@ function resistance(f, radius, cd) {
   return (0.375 * cd * densityRatio * f) / radius
 }
 const slabResistance = (f) => resistance(f, S / 2, 3.3)
+
+export const swapMs = 192
+export const swapProgress = (t) => t * t * (3 - 2 * t)
 
 // Equal work per push, divided between accelerating rock and displaced
 // water and overcoming drag across one slot.
@@ -64,7 +67,7 @@ export function collapse(falls, pool, release = false) {
   return {
     bodies,
     advance(ms, strike) {
-      while (time + DT <= ms * 0.001) {
+      while (time + DT / 2 <= ms * 0.001) {
         time += DT
         let still = true
         for (const p of active) {
@@ -74,7 +77,7 @@ export function collapse(falls, pool, release = false) {
           }
           // Slot walls impede water escaping around the slab.
           const y = Y(p.i) - p.h
-          const f = immersion(pool, p, X(p.i), y, S / 2, 0, ms * 0.001 - time)
+          const f = immersion(pool, p, X(p.i), y, S / 2, 0, Math.max(0, ms * 0.001 - time))
           const v = p.vy + gravity(release ? G : G * 0.68, f) * DT
           const damping = 1 / (1 + DT * slabResistance(f) * Math.abs(v))
           p.acceleration = (v * damping - p.vy) / DT
@@ -193,6 +196,33 @@ export const relief = Array.from({ length: 5 }, (_, k) => {
   }
   return z
 })
+
+// Broad phase for local impacts. Clip to edge bins so pieces just outside
+// the board still interact with the curtain of water and with one another.
+export function impactGrid() {
+  const step = 64, width = Math.ceil(W / step)
+  const bins = Array.from({ length: width * width }, () => [])
+  const cell = (v) => Math.max(0, Math.min(width - 1, Math.floor(v / step)))
+  const hits = []
+  return {
+    clear() {
+      for (const bin of bins) bin.length = 0
+    },
+    add(p) {
+      bins[cell(p.y) * width + cell(p.x)].push(p)
+    },
+    near(x, y, reach) {
+      const left = cell(x - reach), right = cell(x + reach), bottom = cell(y + reach)
+      hits.length = 0
+      for (let j = cell(y - reach); j <= bottom; j++)
+        for (let i = left; i <= right; i++) {
+          const bin = bins[j * width + i]
+          for (let k = 0; k < bin.length; k++) hits.push(bin[k])
+        }
+      return hits
+    },
+  }
+}
 
 // A low-resolution spatial index of the moving stone faces. Cut corners form spill channels.
 const B = 32,

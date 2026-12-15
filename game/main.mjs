@@ -19,11 +19,12 @@ import {
   GLASS,
   kind,
 } from './engine.mjs'
-import { W, clamp, swapDuration } from './physics.mjs'
-import { ease, boardView, icon, landscape, loadQuarry } from './stone.mjs'
+import { animate, targetFPS } from './timing.mjs'
+import { W, clamp, swapDuration, swapMs, swapProgress } from './physics.mjs'
+import { boardView, icon, landscape, loadQuarry } from './stone.mjs'
 import { rockShow } from './effects.mjs'
-import { preloadSound, setLocation, unlock, mix, cue, streamWater } from './audio.mjs'
-import { readProgress, saveProgress } from './save.mjs'
+import { preloadSound, prepareHit, setLocation, unlock, mix, cue, streamWater } from './audio.mjs'
+import { readDrag, readProgress, saveProgress } from './save.mjs'
 
 const $ = (s) => document.querySelector(s),
   stage = $('#game'),
@@ -32,10 +33,14 @@ const $ = (s) => document.querySelector(s),
 const scene = $('#level'),
   msg = $('#message'),
   chain = $('#chain'),
-  floodDev = $('#flood-dev')
+  floodDev = $('#flood-dev'),
+  fps = $('#fps'),
+  rise = $('#rise'),
+  loader = $('#loader')
 const view = boardView(canvas),
   fx = rockShow($('#effects'), canvas, stage, view, cue, $('#water'), $('#vista'))
-let scenes
+const spillway = 0
+let quarry
 const prefs = readProgress()
 const best = prefs.best || {}
 let sound = prefs.sound !== false,
@@ -59,11 +64,11 @@ function save() {
 }
 const level = () => levels[s.index]
 function size() {
-  const d = Math.min(1.75, ((devicePixelRatio || 1) * stage.clientWidth) / W)
+  const d = Math.min(1.75, (Math.min(2, devicePixelRatio || 1) * stage.clientWidth) / W)
   if (!s) return
   landscape(
     $('#vista'),
-    scenes[s.index],
+    quarry,
     (canvas.offsetTop * W) / stage.clientWidth,
     (stage.clientHeight * W) / stage.clientWidth,
     d,
@@ -109,12 +114,6 @@ function countdown() {
   const remaining = floodRemaining(s)
   since = now
   fx.level(s.timeMs / floodMs)
-  if (!floodDev.hidden) {
-    const rate = s.timeMs ? floodRate(s.elapsedMs) : 0
-    const rise = (rate * 100 * 1000) / floodMs
-    const text = `DEV  RISE +${rise.toFixed(3)}%/s  ${(rate / floodRate(0)).toFixed(3)}×`
-    if (floodDev.textContent !== text) floodDev.textContent = text
-  }
   if (!s.timeMs) {
     // Count breaks already on screen, never the predicted tail of a cascade.
     if (anim?.scored) s = { ...anim.scored, timeMs: 0, elapsedMs: s.elapsedMs }
@@ -125,7 +124,6 @@ function countdown() {
     anim = { phase: 'outro', result: { s }, start: clock, slides: [] }
     save()
     cue('breach')
-    msg.textContent = 'The water reached the top'
     return
   }
   if (Math.ceil(remaining / 1000) !== before) {
@@ -135,6 +133,71 @@ function countdown() {
   if (remaining <= nextBeat) {
     cue('pressure', Math.min(1, s.timeMs / floodMs))
     nextBeat = remaining - Math.min(1600, 390 + remaining * 0.076)
+  }
+}
+$('#fps-max').textContent = targetFPS
+let frameStart, frames = 0, pageFrames = 0, previousDraw, sample = 0
+const drawTimes = new Float64Array(512)
+const gaps = new Float32Array(drawTimes.length)
+function toggleDev() {
+  floodDev.hidden = !floodDev.hidden
+  frameStart = null
+  if (panel) openPanel(panel)
+}
+function measure(now, pageCount) {
+  if (floodDev.hidden) return
+  const drawn = performance.now()
+  if (frameStart == null) {
+    previousDraw = drawn
+    sample = 0
+    $('#pacing').textContent = ''
+    frameStart = now
+    frames = pageFrames = 0
+    $('#cadence').textContent = ''
+    fps.textContent = 'DEV   — FPS'
+    fps.parentNode.style.removeProperty('--load')
+  } else {
+    const index = sample++ % gaps.length
+    gaps[index] = drawn - previousDraw
+    drawTimes[index] = previousDraw = drawn
+    frames++
+    pageFrames += pageCount
+    const ms = now - frameStart
+    if (ms < 500) return
+    const recent = []
+    for (let i = 0; i < Math.min(sample, gaps.length); i++)
+      if (drawTimes[i] >= drawn - 2000) recent.push(gaps[i])
+    recent.sort((a, b) => a - b)
+    const p95 = recent[Math.ceil(recent.length * .95) - 1]
+    $('#pacing').textContent = `2s  P95 ${p95.toFixed(1)} ms  MAX ${recent.at(-1).toFixed(1)} ms`
+    const rate = frames * 1000 / ms
+    fps.textContent = `DEV  ${Math.round(rate)} FPS  ${(ms / frames).toFixed(1)} ms`
+    fps.parentNode.style.setProperty('--load', Math.min(100, rate * 100 / targetFPS) + '%')
+    $('#cadence').textContent = pageFrames < frames
+      ? `PAGE  ${Math.round(pageFrames * 1000 / ms)} Hz   OFFSCREEN`
+      : ''
+    frameStart = now
+    frames = pageFrames = 0
+  }
+  if (s.phase === 'flood') {
+    const rate = s.timeMs ? floodRate(s.elapsedMs) : 0
+    rise.textContent = `RISE +${(rate * 100000 / floodMs).toFixed(3)}%/s  ${(rate / floodRate(0)).toFixed(3)}×`
+  }
+}
+async function prepare() {
+  const pending = fx.prepare()
+  if (pending) {
+    loader.hidden = false
+    stage.classList.add('loading')
+    await pending
+  }
+  if (!loader.hidden) {
+    if (!anim) view.render(s, clock, { selected, quiet })
+    fx.frame(clock, 0)
+    await new Promise(requestAnimationFrame)
+    loader.hidden = true
+    stage.classList.remove('loading')
+    last = performance.now()
   }
 }
 function start(state, resume = false) {
@@ -150,7 +213,7 @@ function start(state, resume = false) {
   $('.legend span').textContent = timed ? 'The Flood' : 'Fault Line'
   scene.textContent = timed ? 'Best  ·  ' + (best[s.index] || 0).toLocaleString() : pad(s.index + 1) + ' / ' + level().title
   const style = document.documentElement.style
-  const q = scenes[s.index]
+  const q = quarry
   style.setProperty('--shot', 'url("' + q.background.src + '")')
   style.setProperty('--accent', tint)
   view.setScene(q)
@@ -174,6 +237,7 @@ function start(state, resume = false) {
   if (ended(s)) openPanel('end')
   else if (timed && resume) openPanel('pause')
   else if (timed) msg.textContent = 'Match stones to lower the water'
+  return prepare()
 }
 function soundBtn() {
   const audio = $('#audio')
@@ -191,6 +255,7 @@ function toggleAudio() {
   save()
 }
 function closePanel() {
+  frameStart = null
   since = null
   panel = ''
   sheet.close()
@@ -210,7 +275,6 @@ function openPanel(name) {
   drag = null
   mix(sound, true)
   const end = ended(s)
-  const back = () => openPanel(end ? 'end' : 'pause')
   sheet.replaceChildren()
   function el(tag, text, cls = '') {
     const node = document.createElement(tag)
@@ -233,98 +297,45 @@ function openPanel(name) {
     }
     return b
   }
-  const restart = () => start(createLevel(s.index, Math.floor(Math.random() * 4294967296)))
-  el('small', 'Fault Line   /   ' + pad(s.index + 1) + ' of ' + pad(levels.length))
-  const heading = el(
-    'h1',
-    name === 'end'
-      ? won(s)
-        ? s.index === levels.length - 1
-          ? 'Journey complete'
-          : 'Level clear'
-        : s.phase === 'flood'
-          ? 'Overwhelmed'
-          : 'Out of moves'
-      : name === 'list'
-        ? 'Levels'
-        : name === 'how'
-          ? 'How to play'
-          : level().title,
-  )
-  heading.id = 'heading'
-  if (name === 'list') {
-    levels.forEach((l, i) => {
-      const b = btn(
-        l.title,
-        () => (i === s.index && !end ? closePanel() : start(createLevel(i))),
-        best[i] ? (l.phase === 'flood' ? 'Best ' : '✓ ') + best[i].toLocaleString() : pad(i + 1),
-        'chapter',
-      )
-      const img = document.createElement('img')
-      img.src = scenes[i].background.src
-      img.alt = ''
-      b.prepend(img)
-    })
-    btn('Back', back)
-  } else if (name === 'how') {
-    for (const text of [
-      'Swipe or tap two neighbors. Match three or more. Keep swapping settled stones during cascades to extend your chain.',
-      s.phase === 'flood'
-        ? 'The water rises faster the longer you play. Matches lower it. Bigger breaks and chains buy more time. Submerged stones move more slowly. If the water reaches the top, the run ends.'
-        : 'Collect the marks at the top before you run out of moves.',
-      'If no swap is possible, fresh stones fall into place. You keep your progress.',
-      'Four makes a gold seam that splits a row or column. An L or T makes a molten shockwave stone. Five creates blue resonance crystals.',
-      'Swap a glowing stone with any neighbor to activate it. Resonance breaks all stones bearing the other mark. Swap two charged stones to unleash a quake.',
-      'A third cascade strikes more matching stones. Match a stone with a white fracture to clear the crack beneath it.',
-    ])
-      el('p', text)
-    btn('Back', back, '', 'primary')
-  } else {
-    const stats = el('div', '', 'stats')
-    for (const text of [
-      (anim?.scored ?? s).score.toLocaleString() + ' pts',
-      (anim?.scored ?? s).bestChain + '× chain',
-      'Best ' + (best[s.index] || 0).toLocaleString(),
-    ]) {
-      const v = document.createElement('span')
-      v.textContent = text
-      stats.append(v)
-    }
-    if (s.phase === 'flood')
-      el('p', end ? 'The water reached the top.' : 'The Flood  ·  ' + Math.ceil(floodRemaining(s) / 1000) + 's left')
-    if (name === 'end') {
-      if (won(s)) {
-        const next = (s.index + 1) % levels.length
-        btn(
-          next ? 'Next  /  ' + levels[next].title : 'Return to the Spillway',
-          () => start(createLevel(next)),
-          '',
-          'primary',
-        )
-      } else btn('Try again', restart, '', 'primary')
-    } else btn('Resume', closePanel, '', 'primary')
-    if (name !== 'end' || won(s)) btn('Restart level', restart)
-    btn('Levels', () => openPanel('list'), pad(s.index + 1) + ' / ' + pad(levels.length))
-    btn('How to play', () => openPanel('how'))
-    btn(
-      'Audio',
-      () => {
-        toggleAudio()
-        openPanel(name)
-      },
-      sound ? 'On' : 'Off',
-    )
-    btn(
-      'Effects',
-      () => {
-        quiet = !quiet
-        fx.setQuiet(quiet)
-        save()
-        openPanel(name)
-      },
-      quiet ? 'Reduced' : 'Full',
-    )
+  const restart = () => start(createLevel(spillway, Math.floor(Math.random() * 4294967296)))
+  el('small', 'Fault Line')
+  el('h1', end ? 'Overwhelmed' : level().title).id = 'heading'
+  const stats = el('div', '', 'stats')
+  for (const text of [
+    (anim?.scored ?? s).score.toLocaleString() + ' pts',
+    (anim?.scored ?? s).bestChain + '× chain',
+    'Best ' + (best[s.index] || 0).toLocaleString(),
+  ]) {
+    const v = document.createElement('span')
+    v.textContent = text
+    stats.append(v)
   }
+  if (end) {
+    btn('Try again', restart, '', 'primary')
+  } else {
+    btn('Resume', closePanel, '', 'primary')
+    btn('Restart level', restart)
+  }
+  btn(
+    'Audio',
+    () => {
+      toggleAudio()
+      openPanel(name)
+    },
+    sound ? 'On' : 'Off',
+  )
+  btn(
+    'Effects',
+    () => {
+      quiet = !quiet
+      fx.setQuiet(quiet)
+      prepare()
+      save()
+      openPanel(name)
+    },
+    quiet ? 'Reduced' : 'Full',
+  )
+  btn('Dev overlay', toggleDev, floodDev.hidden ? 'Off' : 'On').setAttribute('aria-pressed', String(!floodDev.hidden))
   if (!sheet.open) sheet.show()
   for (const item of stage.children) if (item !== sheet) item.inert = true
   sheet.querySelector('button')?.focus({ preventScroll: true })
@@ -375,7 +386,7 @@ function swap(a, b) {
     const duration = swapDuration(quiet ? 75 : 148, immersion)
     anim.slides.push({ a, b, start: clock, duration })
     if (s.phase !== 'flood') budget(result.s)
-    cue('swap', duration, stereo(a), immersion)
+    cue('swap', { duration, surface: readDrag(), to: stereo(b) }, stereo(a), immersion)
     return
   }
   clearInput()
@@ -385,13 +396,16 @@ function swap(a, b) {
     view.swap(a, b)
     if (s.phase !== 'flood') budget(result.s)
   }
-  const duration = swapDuration(quiet ? 85 : 192, immersion)
-  cue('swap', duration, stereo(a), immersion)
-  anim = { move: [a, b], duration, immersion, slides: [], result, start: clock, index: 0, phase: 'swap' }
+  const duration = swapDuration(quiet ? 85 : swapMs, immersion)
+  const surface = readDrag()
+  cue('swap', { duration, surface, to: stereo(b), settle: !!result }, stereo(a), immersion)
+  anim = { move: [a, b], duration, surface, immersion, slides: [], result, start: clock, index: 0, phase: 'swap' }
   if (result && s.phase === 'flood') anim.before = { ...s }
 }
 function beginWave() {
   const w = anim.result.waves[anim.index]
+  prepareHit(w, fx.immersion)
+  view.prepareWave(w)
   anim.phase = 'wave'
   anim.start = clock
   anim.fired = new Set()
@@ -451,7 +465,7 @@ function tick() {
   if (a.phase === 'swap') {
     const { duration } = a
     if (elapsed < duration) {
-      const progress = ease(elapsed / duration)
+      const progress = swapProgress(elapsed / duration)
       if (a.result)
         view.render(a.result.waves[0], clock, {
           move: [a.move[1], a.move[0]],
@@ -466,11 +480,13 @@ function tick() {
     } else {
       a.phase = 'return'
       a.start = clock
-      cue('miss', 1, stereo(a.move[0]), a.immersion)
+      a.duration *= 0.85
+      const back = { duration: a.duration, surface: a.surface, to: stereo(a.move[0]), returning: true }
+      cue('swap', back, stereo(a.move[1]), a.immersion)
     }
   } else if (a.phase === 'return') {
-    const duration = a.duration * 0.85
-    view.render(s, clock, { move: a.move, progress: 1 - ease(clamp(elapsed / duration)) })
+    const { duration } = a
+    view.render(s, clock, { move: a.move, progress: 1 - swapProgress(clamp(elapsed / duration)) })
     if (elapsed >= duration) {
       anim = null
       idle = clock
@@ -566,15 +582,14 @@ function tick() {
     if (elapsed > (won(a.result.s) ? 1220 : s.phase === 'flood' ? 950 : 500)) endTurn()
   }
 }
-function frame(now) {
-  requestAnimationFrame(frame)
+function frame(now, pageCount) {
   streamWater()
   const delta = Math.max(0, Math.min(55, now - last))
   last = now
-  if (panel || document.hidden) return
+  if (panel || document.hidden || !loader.hidden) return
   clock += delta
   countdown()
-  if (!anim && lastFrame > 0 && clock - lastFrame < (quiet ? 60 : level().wet ? 15 : 30)) return
+  if (quiet && !anim && lastFrame > 0 && clock - lastFrame < 60) return
   const gap = lastFrame < 0 ? 0 : clock - lastFrame
   lastFrame = clock
   if (anim) tick()
@@ -583,6 +598,7 @@ function frame(now) {
     view.render(s, clock, { selected, quiet })
   }
   fx.frame(clock, gap)
+  measure(now, pageCount)
 }
 function choose(i) {
   if (i === -1) {
@@ -636,21 +652,17 @@ $('#audio').onclick = toggleAudio
 $('#pause').onclick = () => {
   if (!panel) openPanel('pause')
 }
-scene.onclick = () => {
-  if (!panel) openPanel('list')
-}
-$('#map').onclick = scene.onclick
+$('#map').onclick = $('#pause').onclick
 let cursor = 24
 document.addEventListener('keydown', (e) => {
   unlock(sound)
-  if (!s) return
+  if (!s || !loader.hidden) return
   if (e.key.toLowerCase() === 'd' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
-    floodDev.hidden = !floodDev.hidden
+    toggleDev()
     return
   }
   if (e.key === 'Escape') {
     if (!panel) openPanel('pause')
-    else if (panel === 'list' || panel === 'how') openPanel(ended(s) ? 'end' : 'pause')
     else if (panel === 'pause') closePanel()
     return
   }
@@ -677,15 +689,18 @@ document.addEventListener('visibilitychange', () => {
 })
 preloadSound()
 soundBtn()
-Promise.all(levels.map(loadQuarry))
-  .then((data) => {
-    scenes = data
-    start(restoreLevel(prefs.state), prefs.state?.phase === 'flood')
-    stage.classList.remove('loading')
-    requestAnimationFrame(frame)
+loadQuarry(levels[spillway], spillway)
+  .then(async (data) => {
+    quarry = data
+    const saved = prefs.state?.index === spillway ? prefs.state : null
+    await start(restoreLevel(saved), saved?.phase === 'flood')
+    animate(frame, () => fx.independent && !panel && !document.hidden && loader.hidden)
+    if (location.protocol !== 'file:' && isSecureContext && 'serviceWorker' in navigator)
+      navigator.serviceWorker.register('./sw.js').catch(e => console.warn('Offline setup failed', e))
   })
   .catch((error) => {
     console.error(error)
+    loader.hidden = true
     stage.classList.remove('loading')
     msg.textContent = 'Unable to load the stone artwork. Reload to try again.'
   })

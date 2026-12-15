@@ -1,8 +1,8 @@
-import { spillway, columns, rows, pitch, rim } from './spillway.mjs'
+import { columns, rows, pitch, rim } from './spillway.mjs'
 import { basin, poolDepth, viewSlope } from './basin.mjs'
-import { wetting } from './film.mjs'
-import { currentMap } from './current.mjs'
-import { W, G, DT, flow, spraySpeed } from './physics.mjs'
+import { droplets } from './droplets.mjs'
+import { currents } from './currents.mjs'
+import { W, G, spraySpeed } from './physics.mjs'
 const random = Math.random
 const between = (a, b) => a + random() * (b - a)
 function streak(c, x, y, u, v) {
@@ -71,79 +71,117 @@ function software(map) {
   }
 }
 export function river(renderer, texture, splash) {
-  const liquid = flow(1900),
-    film = flow(2450, true),
-    pool = basin(enter),
-    wet = wetting(),
-    shelf = spillway(liquid, film),
-    map = currentMap()
-  let fallback,
-    last = -1
+  const pool = basin(enter)
+  const glass = droplets(pool)
   const foam = []
-  let t = 0,
-    filmTime = 0
+  let fallback,
+    worker,
+    simulate,
+    pending,
+    frame,
+    spare,
+    steps = 0,
+    events = []
+  function receive(data) {
+    spare = frame
+    frame = data
+    const hits = data.strikes
+    for (let i = 0; i < hits.length; i += 4) {
+      const x = hits[i],
+        impulse = hits[i + 3]
+      pool.strike(x, impulse * 104, 0, impulse * 0.034)
+      if (random() < 0.16) eject(x, hits[i + 1], 0, hits[i + 2])
+    }
+    pending?.ready?.()
+    pending = null
+  }
+  function local() {
+    worker?.terminate()
+    worker = null
+    simulate = currents()
+    // Clone the poses just as the worker does. Never mutate the live board.
+    if (pending) receive(simulate({ ...pending, stones: structuredClone(pending.stones), prime: true }))
+  }
+  function send(stones, ready) {
+    // At most one solve in flight. Combine elapsed ticks under back pressure.
+    if (pending || (!ready && !steps && !events.length)) return
+    pending = { stones, mean: pool.mean, line: pool.line, steps, events, prime: !frame, ready }
+    steps = 0
+    events = []
+    if (simulate) {
+      receive(simulate({ ...pending, stones: structuredClone(stones) }))
+      return
+    }
+    if (!worker) {
+      if (!globalThis.faultWorker) return local()
+      try {
+        const url = URL.createObjectURL(new Blob([globalThis.faultWorker], { type: 'text/javascript' }))
+        try {
+          worker = new Worker(url)
+        } finally {
+          URL.revokeObjectURL(url)
+        }
+        worker.onmessage = (e) => receive(e.data)
+        worker.onerror = (e) => {
+          e.preventDefault()
+          local()
+        }
+      } catch {
+        local()
+        return
+      }
+    }
+    const transfer = spare
+      ? [spare.pixels, spare.film, spare.coat, spare.motion, spare.surface].map((a) => a.buffer)
+      : []
+    try {
+      worker.postMessage({ ...pending, ready: undefined, spare }, transfer)
+      spare = null
+    } catch {
+      local()
+    }
+  }
+  function prime(stones) {
+    return new Promise((resolve) => send(stones, resolve))
+  }
   function enter(hit) {
     const { x, y, z, load } = hit
     const force = 6 + 23 * load
-    map.splash(x, y, force)
-    eject(x, y, z, force, spraySpeed(hit.speed))
+    events.push([steps, 'splash', x, y, force])
+    eject(x, y, z, force, spraySpeed(hit.speed), Math.floor(2.5 * load + random()))
     splash(hit)
   }
-  function eject(x, y, z, force, speed = 152 + force * 15) {
+  function eject(x, y, z, force, speed = 152 + force * 15, forward = 0) {
     for (let i = 0; i < force && foam.length < 330; i++) {
       const angle = random() * 2 * Math.PI
-      const v = between(0.36, 1) * speed
+      const jet = i < forward
+      const v = (jet ? between(0.82, 2.2) : between(0.36, 1)) * speed
       foam.push({
         x: x + Math.cos(angle) * force * 0.42,
         y,
-        z,
-        vx: v * Math.cos(angle) * 0.84,
+        z: jet ? Math.min(z, poolDepth * between(0.28, 0.85)) : z,
+        vx: v * Math.cos(angle) * (jet ? 0.42 : 0.84),
         vy: -v,
+        vz: jet ? (0.2 + random() ** 1.65) * speed : 0,
         age: 0,
-        r: between(0.48, force > 2 ? 2.3 : 0.94),
+        r: jet ? 0.36 + 2.45 * random() ** 2.1 : between(0.48, force > 2 ? 2.3 : 0.94),
       })
     }
   }
-  function catchDrop(p, force) {
-    const depth = p.y - pool.height(p.x)
-    if (depth <= 0) return
-    p.life = 0
-    if (depth >= 9) return
-    const y = p.y - depth
-    map.splash(p.x, y, force)
-    // A fast stream punches a deeper cavity than the thin film on a face.
-    const momentum = Math.min(2, Math.max(0.12, p.mass * p.vy / 130))
-    pool.strike(p.x, force * momentum * 104, 0, force * momentum * 0.034)
-    if (random() < 0.16) eject(p.x, y, 0, force)
-  }
-  function step(terrain, dt = DT, lag = 0) {
-    t += dt
+  function step(dt, lag) {
     pool.step(dt)
-    shelf.step(dt)
-    film.step(terrain, dt)
-    for (const p of film.drops) {
-      wet.transfer(p, true, dt)
-      catchDrop(p, 1)
-    }
-    liquid.step(terrain, dt)
-    for (const p of liquid.drops) {
-      wet.transfer(p, false, dt)
-      if (p.hit > 95) map.impact(p)
-      catchDrop(p, 2)
-    }
-    filmTime += dt
-    if (filmTime >= 2 * DT) {
-      wet.step(terrain.stones, filmTime, film, pool)
-      filmTime = 0
-    }
+    steps = Math.min(steps + 1, 8)
     for (let i = foam.length - 1; i >= 0; i--) {
       const p = foam[i]
       p.age += dt
       p.vy += G * dt
       p.x += p.vx * dt
       p.y += p.vy * dt
+      p.z += p.vz * dt
       const landed = p.vy > 0 && p.y >= pool.height(p.x, p.z)
-      if (landed || p.age > 0.56) {
+      const contact = p.vz > 0 && p.z >= poolDepth
+      if (landed || contact || p.age > 0.56) {
+        if (contact && !landed) glass.stick(p)
         if (landed && p.r > 1 && p.x >= 0 && p.x <= W) {
           pool.strike(p.x, p.r * 8, p.z, 0.026)
           splash({ x: p.x, radius: p.r, speed: p.vy, lag, drop: true })
@@ -152,29 +190,23 @@ export function river(renderer, texture, splash) {
         foam.pop()
       }
     }
+    glass.step(dt, renderer.hardware ? poolDepth : 0)
   }
-  function prime(terrain) {
-    // Let the inlet reach the pool before the first frame.
-    for (let i = 0; i < 360; i++) step(terrain, 1 / 30)
-  }
-  function render(c, top, h, stones) {
-    map.update(liquid.drops, stones, t - last, film.drops, wet)
-    last = t
-    const surface = shelf.sample()
-    if (!renderer.render(map, texture, t, top, h, surface, pool)) {
-      fallback ??= software(map)
-      fallback(c, t, surface)
-    }
+  let t
+  function render(c, top, h, stones, elapsed, effects) {
+    send(stones)
+    if (!frame) return
+    const map = frame,
+      { surface, beads } = map
+    // Keep the optical ripples and rain moving between worker snapshots.
+    t = (t ?? map.t) + elapsed / 1000
+    if (renderer.render(map, texture, t, top, h, surface, pool, elapsed, foam, glass.drops, effects)) return
+    fallback ??= software(map)
+    fallback(c, t, surface)
     c.save()
     // Fine beads peel off the fast stream as it strikes the rock shoulders.
     c.beginPath()
-    for (const p of liquid.drops) {
-      if (p.y < 0 || p.y > W + 50 || p.air < 0.22 || p.phase > 0.16) continue
-      const x = p.x + 15 * Math.sin(p.phase * 238 + p.y * 0.022)
-      const y = p.y + 6 * Math.sin(p.phase * 50)
-      const r = p.phase * 2 + 0.55
-      streak(c, x, y, x + 0.35 * r, y + r)
-    }
+    for (let i = 0; i < beads.length; i += 4) streak(c, beads[i], beads[i + 1], beads[i + 2], beads[i + 3])
     stroke(c, '#ebf9ff9a', 1.2)
     // Wind-driven rain across the gorge and ballistic droplets in the plunge pool.
     c.beginPath()
@@ -198,54 +230,40 @@ export function river(renderer, texture, splash) {
       c.arc(p.x, p.y + Math.min(poolDepth, p.z) * viewSlope, p.r, 0, Math.PI * 2)
       c.fill()
     }
+    for (const p of glass.drops) {
+      const { x, y, rim, ry, wetting } = p
+      c.save()
+      c.translate(x, y)
+      const lens = c.createLinearGradient(0, -ry, (wetting - 0.5) * ry, ry)
+      lens.addColorStop(0, '#09141e9b')
+      lens.addColorStop(0.55, '#10243640')
+      lens.addColorStop(0.87, '#bce4f79a')
+      lens.addColorStop(1, '#13243286')
+      c.fillStyle = lens
+      c.beginPath()
+      for (let i = 0; i < rim.length; i += 2) c.lineTo(rim[i], rim[i + 1])
+      c.fill()
+      c.restore()
+    }
     c.restore()
   }
-  // Project momentum from a large falling rock into the nearby current.
-  function displace(p) {
-    for (const layer of [liquid, film])
-      for (const drop of layer.drops) {
-        const dx = drop.x - p.x,
-          dy = drop.y - p.y,
-          r = p.radius + 6
-        const d2 = dx * dx + dy * dy
-        if (d2 >= r * r || d2 < 0.01) continue
-        const d = Math.sqrt(d2),
-          nx = dx / d,
-          ny = dy / d
-        const impulse = (p.vx - drop.vx) * nx + (p.vy - drop.vy) * ny
-        if (impulse <= 0) continue
-        drop.vx += nx * impulse * 0.91
-        drop.vy += ny * impulse * 0.91
-        drop.vy = Math.max(0, drop.vy)
-      }
+  return {
+    prime,
+    step,
+    render,
+    pool,
+    dispose() {
+      worker?.terminate()
+      pending?.ready?.()
+    },
+    displace({ x, y, vx, vy, radius }) {
+      events.push([steps, 'displace', { x, y, vx, vy, radius }])
+    },
+    release(stone) {
+      events.push([steps, 'release', stone])
+    },
+    compress(x, y, speed) {
+      events.push([steps, 'compress', x, y, speed])
+    },
   }
-  // A closing joint squeezes its existing water out to the sides.
-  function compress(x, y, speed) {
-    for (const layer of [liquid, film])
-      for (const p of layer.drops) {
-        const dx = p.x - x,
-          dy = p.y - y
-        if (Math.abs(dx) > 62 || Math.abs(dy) > 22) continue
-        const kick = speed * (1 - Math.abs(dy) / 22)
-        p.vx += (dx < 0 ? -1 : 1) * kick * 0.28
-        p.vy += kick * 0.12
-        p.air = Math.min(1, kick / 570)
-        map.impact({ x: p.x, y: p.y, hit: kick * 0.3, mass: p.mass })
-      }
-  }
-  // Loss of support lets the two streams on either side spread into the void.
-  function release(stone) {
-    const { x, y } = stone
-    wet.release(stone, film)
-    for (const layer of [liquid, film])
-      for (const p of layer.drops) {
-        const dy = p.y - y,
-          dx = p.x - x
-        if (Math.abs(dx) > 66 || dy < -66 || dy > 28) continue
-        const weight = 1 - Math.abs(dy + 19) / 47
-        p.vx -= dx * weight * (1.3 + 1.8 * p.phase)
-        p.vy += weight * 44
-      }
-  }
-  return { prime, step, render, pool, displace, release, compress }
 }

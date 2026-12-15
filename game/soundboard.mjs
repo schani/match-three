@@ -1,5 +1,6 @@
 import { makeDeck } from './deck.mjs'
-import { stones, combos, groups } from './sounds.mjs'
+import { stones, combos, drags, groups } from './sounds.mjs'
+import { readDrag, saveDrag } from './save.mjs'
 
 const $ = (selector) => document.querySelector(selector)
 const buttons = new Map()
@@ -61,6 +62,39 @@ function key(pad, text = pad.label) {
   buttons.set(pad, button)
   return button
 }
+
+const descriptions = { Granite: 'Heavy scrape', Gravel: 'Loose grit', Basalt: 'Deep rumble' }
+function showSurface() {
+  const current = readDrag()
+  for (const button of $('#surfaces').querySelectorAll('.choose')) {
+    const selected = button.value === current
+    button.disabled = selected
+    button.textContent = selected ? '✓ In game' : 'Use in game'
+  }
+}
+for (const pad of drags) {
+  const tile = document.createElement('div')
+  const preview = key(pad)
+  const detail = document.createElement('small')
+  detail.textContent = descriptions[pad.label]
+  preview.append(detail)
+  const button = document.createElement('button')
+  button.className = 'choose'
+  button.value = pad.label
+  button.setAttribute('aria-label', 'Use ' + pad.label + ' in game')
+  button.onclick = () => {
+    if (saveDrag(pad.label)) showSurface()
+    else {
+      $('.status').classList.add('error')
+      now.textContent = 'Could not save sound'
+    }
+  }
+  tile.append(preview, button)
+  $('#surfaces').append(tile)
+}
+showSurface()
+window.addEventListener('pageshow', showSurface)
+window.addEventListener('storage', showSurface)
 
 for (const { name, form, fire } of stones) {
   const tile = document.createElement('div')

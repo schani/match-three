@@ -59,6 +59,24 @@ test('the instantaneous flood rate matches the simulated rise and gains 25% per 
   }
 })
 
+test('the rise and countdown stay at double speed past four minutes', () => {
+  const cap = 2 * floodRate(0)
+  const s = { ...flood(floodMs), elapsedMs: 235000 }
+  const split = { ...s }
+  const remaining = floodRemaining(s)
+  advanceFlood(s, 12000)
+  advanceFlood(split, 5000)
+  assert.equal(floodRate(split.elapsedMs), cap)
+  advanceFlood(split, 7000)
+  assert.deepEqual(s, split)
+  assert.ok(Math.abs(floodRemaining(s) - (remaining - 12000)) < 1e-8)
+  const saved = restoreLevel({ ...s, elapsedMs: 900000, timeMs: recede(s.timeMs, 150) })
+  assert.equal(floodRate(saved.elapsedMs), cap)
+  assert.equal(floodRemaining(saved), saved.timeMs / cap)
+  advanceFlood(saved, floodRemaining(saved))
+  assert.ok(ended(saved))
+})
+
 test('scoring and reloading preserve the rise rate across frame sizes', () => {
   const s = flood(floodMs)
   advanceFlood(s, 30000)

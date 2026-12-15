@@ -1,7 +1,9 @@
 import { recordings } from './audio.mjs'
 import { basin } from './basin.mjs'
+import { surfaces } from './drag.mjs'
+import { readDrag } from './save.mjs'
 import { createLevel, play, ROW, COLUMN, NOVA, ARC } from './engine.mjs'
-import { G, S, W, swapDuration } from './physics.mjs'
+import { G, S, W, swapDuration, swapMs } from './physics.mjs'
 
 const plain = { depth: 1, delay: 0, create: new Map(), blasts: [] }
 function match(label, wave, special = false) {
@@ -47,6 +49,16 @@ function splash(label, count, rows, radius = S / 2) {
   }
 }
 
+function push(label, base, surface) {
+  return {
+    label,
+    id: 'swap',
+    stone: true,
+    args: (wet) => ({ duration: swapDuration(base, wet), surface: surface ?? readDrag(), to: 1 / 3 }),
+  }
+}
+export const drags = Object.keys(surfaces).map((name) => push(name, swapMs, name))
+
 export const groups = [
   ['Ambience', [
     { label: 'Running water', stream: true, loop: true },
@@ -55,8 +67,8 @@ export const groups = [
   ]],
   ['Stone movement', [
     { label: 'Select', id: 'select' },
-    { label: 'Push', id: 'swap', args: (wet) => swapDuration(192, wet) },
-    { label: 'Chain swap', id: 'swap', args: (wet) => swapDuration(148, wet) },
+    push('Push', swapMs),
+    push('Chain swap', 148),
     { label: 'Invalid move', id: 'miss' },
     { label: 'Tension', id: 'stress' },
     { label: 'Light landing', id: 'drop', value: 0.68 },

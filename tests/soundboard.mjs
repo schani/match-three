@@ -1,4 +1,5 @@
 import { chromium } from 'playwright-core'
+import { dragRate } from '../game/drag.mjs'
 import assert from 'node:assert/strict'
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
@@ -44,7 +45,7 @@ try {
   const stop = page.locator('#stop')
   const pads = page.locator('.pad')
   const labels = await pads.evaluateAll((nodes) => nodes.map((n) => n.getAttribute('aria-label')))
-  assert.equal(labels.length, 51)
+  assert.equal(labels.length, 54)
   const reset = (name) => page.evaluate((name) => {
     window.peak = 0
     window.currentTake = []
@@ -73,6 +74,14 @@ try {
     await checkSilence()
     assert.equal(await page.locator('.playing').count(), 0)
   }
+  for (const pad of ['Granite', 'Gravel', 'Basalt', 'Push', 'Chain swap']) {
+    const rates = await page.evaluate((name) => window.takes[name].map((b) => b.sampleRate), pad)
+    assert.deepEqual(rates, [dragRate])
+  }
+  const choose = (name) => page.getByRole('button', { name: 'Use ' + name + ' in game' })
+  assert.ok(await choose('Granite').isDisabled())
+  await choose('Basalt').tap()
+  assert.ok(await choose('Basalt').isDisabled())
   const using = (clip) => page.evaluate((clip) => {
     const takes = window.takes
     return Object.keys(takes).filter((name) => takes[name].includes(takes[clip][0]))
@@ -110,6 +119,8 @@ try {
   assert.equal(await page.locator('.playing').count(), 2)
   await page.keyboard.press('Escape')
   await checkSilence()
+  await page.reload()
+  assert.ok(await choose('Basalt').isDisabled())
   assert.deepEqual(errors, [])
   console.log('Isolation, layered ambience, mute and Escape passed')
 } finally {

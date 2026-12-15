@@ -1,9 +1,10 @@
 import { ROW, COLUMN, NOVA, ARC } from './engine.mjs'
-import { W, X, Y, DT, G, wall, clamp, fly, collide, collapse } from './physics.mjs'
+import { W, X, Y, DT, G, wall, clamp, fly, collide, collapse, impactGrid } from './physics.mjs'
 import { waterfall } from './waterfall.mjs'
 import { river } from './water.mjs'
 import { waterline } from './waterline.mjs'
 import { surface } from './stone.mjs'
+import { gameCanvas } from './timing.mjs'
 
 const rand = Math.random
 const range = (a, b) => a + (b - a) * rand()
@@ -24,12 +25,14 @@ const flash = puff('#fff6d4')
 const heat = ['', '#ffa327', '#ffa327', '#ff420c', '#44faff']
 const halos = heat.map((color) => color && puff(color))
 function slash(x, y, u, v, rough = 11) {
+  const segments = []
   const vein = new Path2D(),
     hairline = new Path2D()
   // Displace the fracture at progressively smaller scales. Side branches
   // dissipate before the main fault reaches the other stone.
   function split(path, ax, ay, bx, by, length) {
     if (length < 5) {
+      segments.push(ax, ay, bx - ax, by - ay, path === vein ? 1 : 0)
       path.lineTo(bx, by)
       return
     }
@@ -53,18 +56,21 @@ function slash(x, y, u, v, rough = 11) {
   }
   vein.moveTo(x, y)
   split(vein, x, y, u, v, Math.hypot(x - u, y - v))
-  return { vein, hairline }
+  return { vein, hairline, segments }
 }
 function stroke(c, path, color, w) {
   c.strokeStyle = color
   c.lineWidth = w
   c.stroke(path)
 }
-export function rockShow(canvas, board, stage, view, noise, layer, vista) {
+export function rockShow(element, board, stage, view, noise, layer, vista) {
+  const canvas = gameCanvas(element)
   const c = canvas.getContext('2d'),
     curtain = waterfall(layer, vista, view),
-    terrain = wall()
-  let top, h, ratio, tint, water, dust, low, force, recoil, lift, rumble, dt, warm, whiteout, grain
+    terrain = wall(),
+    debris = impactGrid()
+  let top, h, ratio, tint, water, dust, low, force, recoil, lift, rumble, dt, warm, whiteout, grain, interior
+  let terrainRevision = -1
   let submergedGrit = 0
   const contacts = []
   let chunks = [],
@@ -75,9 +81,10 @@ export function rockShow(canvas, board, stage, view, noise, layer, vista) {
     impacts = [],
     targets = []
   function reset({ level, water: texture }) {
-    curtain.hide()
     tint = level.tint
-    grain = c.createPattern(view.interior(), 'repeat')
+    interior = view.interior()
+    grain = c.createPattern(interior, 'repeat')
+    water?.dispose()
     water = level.wet ? river(curtain, texture, splash) : null
     contacts.length = 0
     submergedGrit = 0
@@ -224,10 +231,10 @@ export function rockShow(canvas, board, stage, view, noise, layer, vista) {
         if (Math.hypot(X(i) - x, Y(i) - y) > 160) paths.push(slash(x, y, X(i), Y(i), 14))
       }
     }
-    rifts.push({ paths, age: 0, color: heat[b.p] })
+    rifts.push({ paths, age: 0, color: heat[b.p], power: b.p })
     if (!low) {
       spray(x, y, 62, 890, true)
-      flares.push({ x, y, age: 0, size: 310, image: halos[b.p] })
+      flares.push({ x, y, age: 0, size: 310, power: b.p, image: halos[b.p] })
       kick(4)
     }
   }
@@ -254,12 +261,21 @@ export function rockShow(canvas, board, stage, view, noise, layer, vista) {
     cloud(x, y, 2, 35 + 23 * load)
   }
   function advance(lag) {
-    if (water && !low) water.step(terrain, DT, lag)
+    if (water && !low) water.step(DT, lag)
     else if (low) water?.pool.step(DT)
     recoil -= (lift * 1800 + recoil * 32) * DT
     lift += recoil * DT
     force *= Math.exp(-DT * 15)
     whiteout *= Math.exp(-DT * 16)
+    const crowded = chunks.length > 32
+    if (crowded) {
+      debris.clear()
+      for (let i = 0; i < chunks.length; i++) {
+        const p = chunks[i]
+        p.order = i
+        if (p.age > 0) debris.add(p)
+      }
+    }
     for (let j = chunks.length - 1; j >= 0; j--) {
       const p = chunks[j]
       // Briefly hold the opening crack before the surrounding stone lets go.
@@ -271,8 +287,11 @@ export function rockShow(canvas, board, stage, view, noise, layer, vista) {
       const impulse = fly(p, terrain, DT, pool, lag)
       const f = p.wet
       if (p.z < 178) {
-        for (let k = 0; k < j; k++) {
-          const other = chunks[k]
+        const near = crowded ? debris.near(p.x, p.y, 80) : chunks
+        const end = crowded ? near.length : j
+        for (let k = 0; k < end; k++) {
+          const other = near[k]
+          if (crowded && other.order >= j) continue
           if (other.age > 0 && Math.abs(p.x - other.x) < 76 && Math.abs(p.y - other.y) < 76) {
             const collision = collide(p, other)
             rumble += collision
@@ -394,8 +413,9 @@ export function rockShow(canvas, board, stage, view, noise, layer, vista) {
     stroke(c, p.path, '#f8f5e47d', 1)
     c.restore()
   }
-  function drawChunks(c) {
+  function drawChunks(c, painter) {
     chunks.sort((a, b) => a.z - b.z)
+    if (painter) return painter.debris(chunks, shade)
     for (const p of chunks) {
       const d = Math.max(0, p.z),
         r = 2.1 * p.radius + d * 0.19
@@ -406,14 +426,16 @@ export function rockShow(canvas, board, stage, view, noise, layer, vista) {
     for (const p of chunks) drawShard(c, p)
   }
   function frame(time, elapsed) {
-    terrain.update(view.stones)
-    if (warm && water && !low) water.prime(terrain)
-    warm = false
+    if (terrainRevision !== view.revision) {
+      terrain.update(view.stones)
+      terrainRevision = view.revision
+    }
     for (let i = impacts.length - 1; i >= 0; i--) if (impacts[i].due <= time) split(impacts.splice(i, 1)[0])
     dt += Math.min(65, elapsed) * 0.001
-    while (dt >= DT) {
+    // Round to the nearest tick so 8/9 ms timestamps give one step per refresh.
+    while (dt >= DT / 2) {
       dt -= DT
-      advance(dt)
+      advance(Math.max(0, dt))
     }
     if (contacts.length) {
       noise('splash', contacts)
@@ -423,13 +445,32 @@ export function rockShow(canvas, board, stage, view, noise, layer, vista) {
       noise('grit', Math.min(1, rumble / 2800), 0, submergedGrit / rumble)
       rumble = submergedGrit = 0
     }
+    const gpu = !low && !!water && curtain.hardware
+    if (element.hidden !== gpu) element.hidden = gpu
+    if (gpu) {
+      if (chunks.length) view.composite(drawChunks)
+      water.render(c, top, h, view.stones, elapsed, { time, fog, rifts, flares, whiteout, motes })
+    } else drawOverlay(time, elapsed)
+    fog = fog.filter((p) => p.age < p.life)
+    rifts = rifts.filter((r) => r.age < 0.26)
+    flares = flares.filter((f) => f.age < 0.24)
+    stage.style.transform =
+      (force > 0.18 || Math.abs(lift) > 0.1) && !low
+        ? 'translate3d(' +
+          Math.sin(time * 0.121) * force * 0.4 +
+          'px,' +
+          (Math.cos(time * 0.094) * force * 0.45 + lift) +
+          'px,0)'
+        : ''
+  }
+  function drawOverlay(time, elapsed) {
     c.setTransform(ratio, 0, 0, ratio, 0, 0)
     c.clearRect(0, 0, W + 1, h + 1)
     c.translate(0, top)
     if (!low && water) {
       // Shards and intact stones share one refracted image.
       if (chunks.length) view.composite(drawChunks)
-      water.render(c, top, h, view.stones)
+      water.render(c, top, h, view.stones, elapsed)
     } else if (!low) {
       c.fillStyle = tint
       for (let j = 0; j < 78; j++) {
@@ -461,7 +502,6 @@ export function rockShow(canvas, board, stage, view, noise, layer, vista) {
       c.globalAlpha = (water && p.y > water.pool.height(p.x) ? 0.19 : 0.37) * clamp(1 - a)
       c.drawImage(dust, p.x - r, p.y - r, r * 2, r * 2)
     }
-    fog = fog.filter((p) => p.age < p.life)
     c.globalAlpha = 1
     c.save()
     c.globalCompositeOperation = 'lighter'
@@ -478,7 +518,6 @@ export function rockShow(canvas, board, stage, view, noise, layer, vista) {
       }
     }
     c.restore()
-    rifts = rifts.filter((r) => r.age < 0.26)
     c.globalAlpha = 1
     if (!water) drawChunks(c)
     c.globalCompositeOperation = 'lighter'
@@ -489,7 +528,6 @@ export function rockShow(canvas, board, stage, view, noise, layer, vista) {
       c.globalAlpha = (1 - a) ** 2 * (low ? 0.24 : 0.68)
       c.drawImage(f.image ?? flash, f.x - r, f.y - r, r * 2, r * 2)
     }
-    flares = flares.filter((f) => f.age < 0.24)
     if (whiteout > 0.002) {
       c.globalAlpha = whiteout
       c.fillStyle = tint
@@ -552,15 +590,7 @@ export function rockShow(canvas, board, stage, view, noise, layer, vista) {
       c.arc(x, y, 4, 0, TAU)
       c.fill()
     }
-    if (water && (low || layer.hidden)) waterline(c, board, water.pool, low)
-    stage.style.transform =
-      (force > 0.18 || Math.abs(lift) > 0.1) && !low
-        ? 'translate3d(' +
-          Math.sin(time * 0.121) * force * 0.4 +
-          'px,' +
-          (Math.cos(time * 0.094) * force * 0.45 + lift) +
-          'px,0)'
-        : ''
+    if (water && (low || layer.hidden)) waterline(c, view.canvas, water.pool, low)
   }
   return {
     reset,
@@ -581,12 +611,23 @@ export function rockShow(canvas, board, stage, view, noise, layer, vista) {
     finale,
     collect,
     frame,
+    get independent() {
+      return !low && canvas !== element && (water ? curtain.independent : board !== view.canvas)
+    },
+    prepare() {
+      if (warm && water && !low) {
+        warm = false
+        const pending = water.prime(view.stones)
+        view.prepare(shade)
+        return pending
+      }
+    },
     setQuiet(v) {
-      if (v) curtain.hide()
+      curtain.setBoard(water && !v ? interior : null)
       low = v
     },
     resize(d) {
-      curtain.hide()
+      curtain.resize()
       ratio = d
       const scale = W / stage.clientWidth
       top = board.offsetTop * scale

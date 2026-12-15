@@ -1,6 +1,7 @@
-import { W, S, P, X, Y, clamp, cells } from './physics.mjs'
+import { W, S, P, X, Y, clamp, cells, swapProgress } from './physics.mjs'
 import { N, COUNT, COLUMN, NOVA, ARC, kind, power, GLASS } from './engine.mjs'
 import { asset } from './media.mjs'
+import { gameCanvas } from './timing.mjs'
 
 // Each material uses several different faces sampled from its own concept painting.
 // Source coordinates are in the native 887 × 1774 texture space.
@@ -191,7 +192,6 @@ const quarries = [
     ],
   },
 ]
-export const ease = (t) => t * t * (3 - 2 * t)
 export function surface(size) {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = size
@@ -333,7 +333,7 @@ function inlay(c, level, k) {
 }
 function rock(texture, [x, y], id, level) {
   const sprite = surface(144),
-    c = sprite.getContext('2d'),
+    c = sprite.getContext('2d', { willReadFrequently: true }),
     edge = outline(id)
   c.translate(72, 72)
   c.scale(144 / 104, 144 / 104)
@@ -363,6 +363,7 @@ const bedrock = material('overburden')
 export async function loadQuarry(level, index) {
   const texture = await (level.id === 'overburden' ? bedrock : material(level.id))
   const q = quarries[index]
+  let rocks
   const background = level.wet ? await material('dam') : texture
   return {
     ...q,
@@ -372,7 +373,9 @@ export async function loadQuarry(level, index) {
     texture,
     background,
     level,
-    rocks: q.faces.map((row, k) => row.map((pos, n) => rock(texture, pos, k * 4 + n, index))),
+    get rocks() {
+      return (rocks ??= q.faces.map((row, k) => row.map((pos, n) => rock(texture, pos, k * 4 + n, index))))
+    },
   }
 }
 export function landscape(canvas, q, top, height, ratio) {
@@ -510,9 +513,10 @@ function mineral(rock, name, p, texture) {
   glow.fill(mark)
   return { sprite, light, edge: rock.edge }
 }
-export function boardView(canvas) {
+export function boardView(element) {
+  const canvas = gameCanvas(element)
   const c = canvas.getContext('2d')
-  let q,
+  let painter, q,
     serial,
     ids,
     idleState,
@@ -533,7 +537,10 @@ export function boardView(canvas) {
   }
   function draw(i, pose, t, z, focus, breaking, glass, time) {
     const { x, y, angle } = pose,
-      { sprite, light, edge } = face(t, i)
+      rock = face(t, i),
+      { sprite, light, edge } = rock
+    const glow = light ? 0.21 + 0.14 * Math.sin(time * 0.005 + ids[i].variant) : 0
+    if (painter) return painter.stone(pose, rock, glow, focus, breaking && breaks(i).crack, breaking)
     c.save()
     c.translate(x, y)
     c.rotate(angle)
@@ -546,7 +553,7 @@ export function boardView(canvas) {
     if (light) {
       c.save()
       c.globalCompositeOperation = 'lighter'
-      c.globalAlpha = 0.21 + 0.14 * Math.sin(time * 0.005 + ids[i].variant)
+      c.globalAlpha = glow
       c.drawImage(light, -52, -52, 104, 104)
       c.restore()
     }
@@ -574,8 +581,27 @@ export function boardView(canvas) {
   }
   return {
     canvas,
+    setPainter(next) {
+      painter = next
+      idleState = null
+      c.clearRect(0, 0, W, W)
+    },
+    prepare(shadow) {
+      if (!painter) return
+      painter.preload(shadow)
+      for (const { crack } of faults) painter.preload(crack)
+      for (const row of q.rocks) for (const rock of row) painter.preload(rock.sprite)
+    },
+    prepareWave(wave) {
+      if (!painter) return
+      for (const [i, t] of wave.create) {
+        const { sprite, light } = face(t, i)
+        painter.preload(sprite)
+        if (light) painter.preload(light)
+      }
+    },
     composite(draw) {
-      draw(c)
+      draw(c, painter)
       idleState = null
       revision++
     },
@@ -606,13 +632,13 @@ export function boardView(canvas) {
     setScene(data) {
       q = data
       serial = COUNT
-      ids = bodies.map((_, i) => ({ variant: (i * 13 + Math.floor(i / 5) * 7) % COUNT }))
+      ids = bodies.map((_, i) => ({ id: i, variant: (i * 13 + Math.floor(i / 5) * 7) % COUNT }))
     },
     swap(a, b) {
       ;[ids[a], ids[b]] = [ids[b], ids[a]]
     },
     fall(w) {
-      ids = w.falls.map((d, i) => (i - d * N < 0 ? { variant: serial++ } : ids[i - d * N]))
+      ids = w.falls.map((d, i) => (i - d * N < 0 ? { id: serial, variant: serial++ } : ids[i - d * N]))
     },
     resize(d) {
       idleState = null
@@ -620,7 +646,7 @@ export function boardView(canvas) {
       c.setTransform(d, 0, 0, d, 0, 0)
     },
     locate(e) {
-      const r = canvas.getBoundingClientRect()
+      const r = element.getBoundingClientRect()
       const x = Math.floor((((e.clientX - r.left) * W) / r.width - P) / S),
         y = Math.floor((((e.clientY - r.top) * W) / r.width - P) / S)
       return x < 0 || x >= N || y < 0 || y >= N ? -1 : y * N + x
@@ -634,7 +660,8 @@ export function boardView(canvas) {
       lastSelection = selected
       lastLight = light
       revision++
-      c.clearRect(0, 0, W, W)
+      if (painter) painter.begin()
+      else c.clearRect(0, 0, W, W)
       const grid = wave && drop ? wave.after : (wave?.grid ?? state.grid)
       const glass = wave?.glass ?? state.glass
       const later = []
@@ -654,7 +681,7 @@ export function boardView(canvas) {
         if (slide || move?.includes(i)) {
           const [a, b] = slide ? [slide.b, slide.a] : move
           const dest = a === i ? b : a
-          const offset = slide ? 1 - ease(clamp((time - slide.start) / slide.duration)) : progress
+          const offset = slide ? 1 - swapProgress(clamp((time - slide.start) / slide.duration)) : progress
           const hump = Math.sin(offset * Math.PI)
           x += (X(dest) - X(i)) * offset
           y += (Y(dest) - Y(i)) * offset

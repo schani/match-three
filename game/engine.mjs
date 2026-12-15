@@ -18,15 +18,21 @@ export const floodMs = 60000
 // Integrate a linear ramp so an untouched board still fills in 60 seconds.
 const doubleAt = 4 * floodMs
 const reference = doubleAt + floodMs / 2
-export const floodRate = (elapsedMs) => (doubleAt + elapsedMs) / reference
+export const floodRate = (elapsedMs) => (doubleAt + Math.min(elapsedMs, doubleAt)) / reference
+const maxRate = floodRate(doubleAt)
+const rampLeft = (s) => Math.max(0, doubleAt - s.elapsedMs)
+const rampRise = (s, ms) => ms * floodRate(s.elapsedMs + ms / 2)
 export function advanceFlood(s, ms) {
-  const rate = floodRate(s.elapsedMs + ms / 2)
-  s.timeMs = Math.max(0, s.timeMs - ms * rate)
+  const ramp = Math.min(ms, rampLeft(s))
+  s.timeMs = Math.max(0, s.timeMs - rampRise(s, ramp) - (ms - ramp) * maxRate)
   s.elapsedMs += ms
 }
 
 // Solve the same integral forward to the rim for the real countdown.
 export function floodRemaining(s) {
+  const ramp = rampLeft(s)
+  const after = s.timeMs - rampRise(s, ramp)
+  if (after >= 0) return ramp + after / maxRate
   const start = doubleAt + s.elapsedMs
   const area = 2 * s.timeMs * reference
   return area / (Math.sqrt(start * start + area) + start)

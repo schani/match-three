@@ -1,6 +1,7 @@
 import { chromium } from 'playwright-core'
 import { W, X, Y } from '../game/physics.mjs'
 import { specialRate } from '../game/special.mjs'
+import { dragRate } from '../game/drag.mjs'
 import assert from 'node:assert/strict'
 import { extendChain, hint, levels, play, ended, createLevel, floodMs } from '../game/engine.mjs'
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
@@ -16,12 +17,20 @@ try {
   page.on('request', (r) => {
     if (/^https?:/.test(r.url())) errors.push('External request')
   })
-  await page.addInitScript((specialRate) => {
+  await page.addInitScript(({ specialRate, dragRate }) => {
+    window.waterFrames = 0
+    const draw = WebGL2RenderingContext.prototype.drawArrays
+    WebGL2RenderingContext.prototype.drawArrays = function (...args) {
+      if (this.canvas.id === 'water' && args[2] === 3) window.waterFrames++
+      return draw.apply(this, args)
+    }
+    window.drags = 0
     window.decoded = 0
     window.specials = 0
     window.splashes = []
     const playSound = AudioBufferSourceNode.prototype.start
     AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer?.numberOfChannels === 2 && this.buffer.sampleRate === dragRate) window.drags++
       if (this.buffer?.numberOfChannels === 2 && this.buffer.sampleRate === specialRate)
         window.specials++
       if (this.buffer?.numberOfChannels === 2 && this.buffer.sampleRate === 24000) {
@@ -45,7 +54,7 @@ try {
       if (pcm.length > 0) window.decoded++
       return pcm
     }
-  }, specialRate)
+  }, { specialRate, dragRate })
   page.setDefaultTimeout(12000)
   const state = () => page.evaluate(() => JSON.parse(localStorage.getItem('fault-line.1')).state)
   const tap = async (i) => {
@@ -76,6 +85,7 @@ try {
   }
   await page.goto(new URL('../dist/index.html', import.meta.url).href)
   await page.waitForSelector('#game:not(.loading)')
+  assert.ok(await page.locator('#loader').isHidden())
   const initial = await state()
   assert.equal(initial.phase, 'flood')
   assert.ok(await page.locator('.count').isHidden())
@@ -83,6 +93,16 @@ try {
   assert.equal(await page.locator('.legend span').textContent(), 'The Flood')
   assert.ok(await page.locator('#sheet').isHidden())
   const dev = page.locator('#flood-dev')
+  assert.ok(await dev.isHidden())
+  assert.equal(await page.locator('.legend button').count(), 0)
+  await page.getByRole('button', { name: 'Menu' }).tap()
+  assert.equal(await page.locator('#heading').textContent(), 'The Spillway')
+  assert.doesNotMatch(await page.locator('#sheet').textContent(), /Levels|How to play|\d+s left|\d+ of \d+/i)
+  await page.getByRole('button', { name: 'Dev overlay Off' }).tap()
+  await page.getByRole('button', { name: 'Dev overlay On', pressed: true }).waitFor()
+  await page.getByText('Resume', { exact: true }).tap()
+  await dev.filter({ hasText: /\d+ FPS\s+\d+\.\d ms/ }).waitFor()
+  await page.keyboard.press('d')
   assert.ok(await dev.isHidden())
   await page.keyboard.down('d')
   await page.keyboard.down('d')
@@ -92,7 +112,7 @@ try {
   const initialRise = await rise()
   assert.ok(initialRise >= 1.481 && initialRise < 1.55)
   // The fluid is simulated at rest and frozen while the player is in the pause menu.
-  const surface = () => page.evaluate(() => document.querySelector('#effects').toDataURL('image/png'))
+  const surface = () => page.evaluate(() => window.waterFrames)
   const board = () => page.evaluate(() => document.querySelector('#board').toDataURL('image/png'))
   const curtain = page.locator('#water')
   await curtain.waitFor({ state: 'visible' })
@@ -125,11 +145,13 @@ try {
   await tap(0)
   await tap(1)
   await page.waitForTimeout(500)
+  assert.equal(await page.evaluate(() => window.drags), 2, 'push and return')
   const idle = await state()
   assert.ok(idle.timeMs < initial.timeMs)
   assert.deepEqual(idle, { ...initial, timeMs: idle.timeMs, elapsedMs: idle.elapsedMs })
   const cdp = await page.context().newCDPSession(page)
   const swipe = async (a, b) => {
+    await page.locator('#loader').waitFor({ state: 'hidden' })
     const box = await page.locator('#board').boundingBox()
     const point = (i) => [{ x: box.x + (box.width * X(i)) / W, y: box.y + (box.height * Y(i)) / W }]
     for (const [type, touchPoints] of [
@@ -147,6 +169,7 @@ try {
   assert.equal(await page.evaluate(() => window.specials), 3, 'two new stones and a cascade arc')
   await commit(2, 9, swipe)
   await commit(41, 34, swipe)
+  assert.equal(await page.evaluate(() => window.drags), 5, 'each valid swipe pushes once')
   assert.equal(await page.evaluate(() => window.decoded), 11)
   console.log('Audio decoded. Invalid swaps, horizontal and vertical swipes, pause and resume passed.')
   await page.keyboard.press('d')
@@ -165,37 +188,27 @@ try {
   await page.getByText('Resume', { exact: true }).tap()
   await commit(22, 23, swipe)
   assert.equal(await page.evaluate(() => window.specials), 0, 'muted crystals')
+  assert.equal(await page.evaluate(() => window.drags), 0, 'muted drags')
   assert.ok(!ended(await state()))
   assert.equal(await page.locator('#goals').textContent(), (await state()).score.toLocaleString() + ' pts')
   console.log('Continuous Flood, pause, reload and scoring passed')
-  for (const i of [1, 2, 3, 4]) {
+  for (const [i, level] of levels.entries()) {
+    if (i === 0) continue
     await page.setViewportSize(i % 2 ? { width: 375, height: 667 } : { width: 412, height: 915 })
-    await page.locator('#level').tap()
-    await page.locator('.chapter').nth(i).tap()
-    assert.ok(await curtain.isHidden())
-    const l = await state()
-    assert.equal(l.index, i)
-    assert.ok(await page.locator('.count').isVisible())
-    assert.equal(+await page.locator('#moves').textContent(), l.moves)
-    const rects = await page.evaluate(() =>
-      ['.count', '#goals', '#board', 'footer'].map((sel) =>
-        document.querySelector(sel).getBoundingClientRect().toJSON(),
-      ),
-    )
-    assert.ok(rects[0].right < rects[1].left && rects[2].bottom <= rects[3].top + 1)
-    await commit(
-      ...(i === 4
-        ? [23, 24]
-        : hint(
-            l.grid,
-            levels[i].goals.map((g) => g[0]),
-          )),
-    )
-    console.log(levels[i].title, 'passed')
+    await page.locator('#pause').tap()
+    await page.evaluate((state) => {
+      const prefs = JSON.parse(localStorage.getItem('fault-line.1'))
+      localStorage.setItem('fault-line.1', JSON.stringify({ ...prefs, state }))
+    }, createLevel(i))
+    await page.reload()
+    await page.waitForSelector('#game:not(.loading)')
+    assert.equal((await state()).index, 0, level.title)
+    assert.ok(await page.locator('#sheet').isHidden())
+    assert.equal(await page.locator('#audio').getAttribute('aria-label'), 'Enable audio')
+    const boardRect = await page.locator('#board').boundingBox()
+    assert.ok(boardRect.y + boardRect.height <= (await page.locator('footer').boundingBox()).y + 1)
   }
-  await page.locator('#level').tap()
-  await page.locator('.chapter').first().tap()
-  await page.waitForFunction(() => JSON.parse(localStorage.getItem('fault-line.1')).state.index === 0)
+  console.log('Disabled levels redirect to the Spillway and preserve preferences')
   const opening = play(await state(), 31, 30)
   const linked = extendChain(opening, 1, 34, 41)
   await swipe(31, 30)
@@ -215,6 +228,7 @@ try {
   const live = await state()
   assert.ok(live.timeMs > 0 && live.timeMs <= floodMs)
   assert.deepEqual(live, { ...expected, timeMs: live.timeMs, elapsedMs: live.elapsedMs })
+  assert.equal(await curtain.evaluate(el => el.getContext('webgl2').getError()), 0)
   console.log('Invalid gesture and live swaps during the second and third cascades passed')
   const loadSave = async (state, quiet) => {
     await page.locator('#pause').tap()
@@ -276,6 +290,7 @@ try {
     performance.now = () => now() + 60000
   })
   await page.getByText('Overwhelmed', { exact: true }).waitFor()
+  assert.doesNotMatch(await page.locator('#sheet').textContent(), /Levels|How to play|\d+s left/i)
   assert.equal((await state()).score, 300)
   assert.equal((await state()).timeMs, 0)
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('fault-line.1')).best[0]), 300)

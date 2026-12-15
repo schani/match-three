@@ -1,4 +1,5 @@
 import { asset } from './media.mjs'
+import { dragRate, dragSound } from './drag.mjs'
 import { specialRate, specialSound } from './special.mjs'
 import { runningWater, splashRenderer, splashRate } from './splash.mjs'
 const gains = {
@@ -39,7 +40,58 @@ let ctx,
   chainHorn,
   lastLanding = -1,
   lastGrit = -1
+let synth, pendingHit, pendingWater, serial = 0
+const jobs = new Map()
+
+function offlineMix() {
+  synth?.terminate()
+  synth = null
+  for (const finish of jobs.values()) finish()
+  jobs.clear()
+}
+
+// Keep sample generation off the render thread. The standalone soundboard
+// and browsers without workers can run the same generators synchronously.
+function generate(request, finish) {
+  if (!synth) return finish()
+  const id = ++serial
+  jobs.set(id, finish)
+  try {
+    synth.postMessage({ id, ...request })
+  } catch {
+    offlineMix()
+  }
+}
+
+export function prepareHit(wave, immersionAt) {
+  const { hit, create, blasts, delay } = wave
+  if (!enabled || !ctx || (!create.size && !blasts.length) || !synth) return
+  const immersion = wave.grid.map((_, i) => immersionAt(i))
+  const job = { hit }
+  pendingHit = job
+  generate({ type: 'special', wave: { hit, create, blasts, delay }, immersion }, (result) => {
+    job.channels = result?.channels ?? specialSound(wave, immersionAt)
+    if (job.triggered && enabled) playStereo(job.channels, specialRate, bus, ctx.currentTime)
+  })
+}
+
 export function preloadSound() {
+  if (globalThis.audioWorker) {
+    const url = URL.createObjectURL(new Blob([globalThis.audioWorker], { type: 'text/javascript' }))
+    try {
+      synth = new Worker(url)
+      synth.onmessage = ({ data }) => {
+        const finish = jobs.get(data.id)
+        jobs.delete(data.id)
+        finish?.(data)
+      }
+      synth.onerror = offlineMix
+    } catch {
+      offlineMix()
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  }
   for (const name of recordings)
     bytes.set(
       name,
@@ -89,9 +141,13 @@ function playStereo([left, right], rate, output, time) {
 export function streamWater() {
   if (!ctx || !enabled || !wet || document.hidden) return
   const now = ctx.currentTime
-  if (nextWater < now + 0.55) {
-    const at = Math.max(now + 0.01, nextWater)
-    nextWater = at + playStereo(current(), splashRate, stream, at)
+  if (!pendingWater && nextWater < now + 0.55) {
+    pendingWater = true
+    generate({ type: 'current' }, (result) => {
+      pendingWater = false
+      const at = Math.max(ctx.currentTime + 0.01, nextWater)
+      nextWater = at + playStereo(result?.channels ?? current(), splashRate, stream, at)
+    })
   }
 }
 function streamLevel() {
@@ -142,7 +198,16 @@ export function unlock(on, preview) {
     limiter.attack.value = 0.003
     limiter.release.value = 0.17
     music.connect(bus)
-    bus.connect(limiter).connect(dry).connect(master)
+    // Keep subsonic impacts and the score's 73 Hz drone from driving the compressor.
+    const rumble = ctx.createBiquadFilter()
+    rumble.type = 'highpass'
+    rumble.frequency.value = 65
+    rumble.Q.value = -3
+    const bass = ctx.createBiquadFilter()
+    bass.type = 'lowshelf'
+    bass.frequency.value = 145
+    bass.gain.value = -5
+    bus.connect(rumble).connect(bass).connect(limiter).connect(dry).connect(master)
     // Preserve the dynamics of water independently of the rock compressor.
     water = ctx.createGain()
     water.gain.value = 0.75
@@ -171,7 +236,7 @@ export function unlock(on, preview) {
       filter.frequency.value = 1700
       d.delayTime.value = latency
       v.gain.value = gain
-      bus.connect(d).connect(filter).connect(v).connect(limiter)
+      bass.connect(d).connect(filter).connect(v).connect(limiter)
       water.connect(d)
     }
     ready = Promise.all(
@@ -224,7 +289,7 @@ function rockfall(step, pan, loading, output, volume) {
   body.Q.value = 0.62
   body.gain.value = 6
   const grit = ctx.createBiquadFilter()
-  grit.frequency.value = 1320
+  grit.frequency.value = 5100
   grit.Q.value = -4
   floor.connect(body).connect(grit).connect(output)
 
@@ -260,16 +325,20 @@ export function cue(id, n = 1, pan = 0, immersion = 0) {
   if (!enabled || !ctx) return
   const t = ctx.currentTime
   if (id === 'splash') {
-    const { out, force } = renderSplashes(n, t)
-    if (force) {
-      waterLoad = waterLoad * Math.exp((lastEntry - t) / 0.18) + force
-      lastEntry = t
-      const depth = Math.min(1, Math.sqrt(waterLoad))
-      dry.gain.cancelScheduledValues(t)
-      dry.gain.setTargetAtTime(1 - 0.35 * depth, t, 0.03)
-      dry.gain.setTargetAtTime(1, t + 0.24, 0.14)
-    }
-    playStereo(out, splashRate, water, ctx.currentTime)
+    const contacts = n.slice()
+    generate({ type: 'splash', contacts, time: t }, (result) => {
+      if (!enabled) return
+      const { out, force } = result ?? renderSplashes(contacts, t)
+      if (force) {
+        waterLoad = waterLoad * Math.exp((lastEntry - t) / 0.18) + force
+        lastEntry = t
+        const depth = Math.min(1, Math.sqrt(waterLoad))
+        dry.gain.cancelScheduledValues(t)
+        dry.gain.setTargetAtTime(1 - 0.35 * depth, t, 0.03)
+        dry.gain.setTargetAtTime(1, t + 0.24, 0.14)
+      }
+      playStereo(out, splashRate, water, ctx.currentTime)
+    })
     return
   }
   // Filter at the source. Dry impacts can ring out over a submerged fracture.
@@ -292,32 +361,20 @@ export function cue(id, n = 1, pan = 0, immersion = 0) {
     mode(315, 259, 0.1, 0.09)
   }
   if (id === 'swap') {
-    // Friction builds as the slab accelerates and falls away as it seats.
-    const duration = n / 1000
-    function friction(name, rate) {
-      const voice = start(name, 1, rate, pan)
-      if (!voice) return
-      const { src, gain } = voice
-      rate = src.playbackRate.value
-      const volume = gain.value
-      gain.setValueAtTime(0, t)
-      gain.linearRampToValueAtTime(volume, t + 0.018)
-      gain.setTargetAtTime(0, t + duration, 0.086)
-      src.playbackRate.setValueAtTime(rate, t)
-      src.playbackRate.linearRampToValueAtTime(1.1 * rate, t + duration * 0.55)
-      src.playbackRate.linearRampToValueAtTime(0.8 * rate, t + duration + 0.06)
-    }
-    friction('grind', 0.79 * jitter())
-    friction('abrasion', 0.64 * jitter())
-    start('land', 0.25, 0.8 * jitter(), pan, duration)
+    generate({ type: 'drag', move: n, pan, immersion }, (result) => {
+      if (enabled) playStereo(result?.channels ?? dragSound(n, pan, immersion), dragRate, output, t)
+    })
   }
   if (id === 'miss') start('land', 0.83, 0.83, pan)
   if (id === 'stress') mode(47, 82, 0.2, 0.195)
   if (id === 'hit') {
     const { wave, immersionAt } = n
-    const special = specialSound(wave, immersionAt)
+    const job = pendingHit && pendingHit.hit === wave.hit ? pendingHit : null
+    pendingHit = null
+    const special = wave.blasts.length || wave.create.size
     if (special) {
-      playStereo(special, specialRate, bus, ctx.currentTime)
+      if (job && !job.channels) job.triggered = true
+      else playStereo(job?.channels ?? specialSound(wave, immersionAt), specialRate, bus, ctx.currentTime)
       if (n.solo) return
     }
     const { depth } = wave
