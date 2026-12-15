@@ -101,6 +101,8 @@ if (!html.includes('globalThis.faultAssets=') || !html.includes('data:font/woff2
 writeFileSync('dist/index.html', html)
 console.log('index.html · ' + Math.ceil(Buffer.byteLength(html) / 1024) + ' KiB single-file build')
 
+await sharp('concept/fault-line-card.png').resize(1200, 600).jpeg({ quality: 88 }).toFile('dist/fault-line.jpg')
+
 const assets = ['manifest.webmanifest', 'icons/180.png', 'icons/192.png', 'icons/512.png']
 mkdirSync('dist/icons', { recursive: true })
 const worker = readFileSync('game/sw.js', 'utf8')

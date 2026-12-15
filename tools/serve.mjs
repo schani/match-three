@@ -19,6 +19,7 @@ const types = {
   webmanifest: 'application/manifest+json',
   js: 'text/javascript',
   png: 'image/png',
+  jpg: 'image/jpeg',
 }
 const pages = new Map([
   ...['manifest.webmanifest', 'sw.js', 'icons/180.png', 'icons/192.png', 'icons/512.png'].map((name) => [
@@ -27,6 +28,7 @@ const pages = new Map([
   ]),
   ['/', 'index.html'],
   ['/index.html', 'index.html'],
+  ['/fault-line.jpg', 'fault-line.jpg'],
 ])
 const server = createServer((req, res) => {
   const page = pages.get(req.url.split('?')[0])
