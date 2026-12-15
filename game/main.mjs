@@ -30,8 +30,7 @@ const $ = (s) => document.querySelector(s),
   stage = $('#game'),
   canvas = $('#board'),
   sheet = $('#sheet')
-const scene = $('#level'),
-  msg = $('#message'),
+const msg = $('#message'),
   chain = $('#chain'),
   floodDev = $('#flood-dev'),
   fps = $('#fps'),
@@ -79,25 +78,19 @@ function size() {
 }
 new ResizeObserver(size).observe(stage)
 function budget(st) {
-  if (st.phase === 'flood') {
-    $('#meter i').style.width = (100 * st.timeMs) / floodMs + '%'
-    return
-  }
   $('#moves').textContent = pad(st.moves)
   $('#moves').classList.toggle('low', st.moves <= 4)
 }
 function status(st) {
-  budget(st.phase === 'flood' ? s : st)
   if (st.phase === 'flood') {
     $('#goals').textContent = st.score.toLocaleString() + ' pts'
     return
   }
+  budget(st)
   for (const [i, el] of [...$('#goals').children].entries()) {
     el.lastChild.textContent = st.goals[i] ? pad(st.goals[i]) : '✓'
     el.classList.toggle('done', !st.goals[i])
   }
-  const progress = st.goals.reduce((v, n, i) => v + 1 - n / level().goals[i][1], 0) / st.goals.length
-  $('#meter i').style.width = progress * 100 + '%'
 }
 function clearInput() {
   idle = clock
@@ -126,10 +119,7 @@ function countdown() {
     cue('breach')
     return
   }
-  if (Math.ceil(remaining / 1000) !== before) {
-    budget(s)
-    save()
-  }
+  if (Math.ceil(remaining / 1000) !== before) save()
   if (remaining <= nextBeat) {
     cue('pressure', Math.min(1, s.timeMs / floodMs))
     nextBeat = remaining - Math.min(1600, 390 + remaining * 0.076)
@@ -210,8 +200,6 @@ function start(state, resume = false) {
   const { tint, goals } = level()
   const timed = s.phase === 'flood'
   stage.classList.toggle('spillway', timed)
-  $('.legend span').textContent = timed ? 'The Flood' : 'Fault Line'
-  scene.textContent = timed ? 'Best  ·  ' + (best[s.index] || 0).toLocaleString() : pad(s.index + 1) + ' / ' + level().title
   const style = document.documentElement.style
   const q = quarry
   style.setProperty('--shot', 'url("' + q.background.src + '")')
@@ -250,7 +238,7 @@ function soundBtn() {
 function toggleAudio() {
   sound = !sound
   unlock(sound)
-  mix(sound, !!panel)
+  mix(sound, panel === 'pause')
   soundBtn()
   save()
 }
@@ -273,7 +261,7 @@ function openPanel(name) {
   }
   panel = name
   drag = null
-  mix(sound, true)
+  if (panel === 'pause') mix(sound, true)
   const end = ended(s)
   sheet.replaceChildren()
   function el(tag, text, cls = '') {
@@ -693,7 +681,7 @@ document.addEventListener('keydown', (e) => {
 })
 document.addEventListener('visibilitychange', () => {
   if (s && document.hidden && !panel) openPanel('pause')
-  mix(sound, !!panel)
+  mix(sound, panel === 'pause')
 })
 preloadSound()
 soundBtn()

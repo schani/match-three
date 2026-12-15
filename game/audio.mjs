@@ -385,8 +385,6 @@ export function cue(id, n = 1, pan = 0, immersion = 0) {
     if (n < 0.33) start('grind', 0.28, 0.41 * jitter(), 0, 0.12)
   }
   if (id === 'breach') {
-    stream.gain.setTargetAtTime(8, t, 0.19)
-    stream.gain.setTargetAtTime(streamVolume, t + 0.65, 0.42)
     start('rupture', 0.96, 0.47)
     mode(145, 30, 0.41, 1.6)
   }

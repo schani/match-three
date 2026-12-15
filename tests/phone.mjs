@@ -3,7 +3,7 @@ import { W, X, Y } from '../game/physics.mjs'
 import { specialRate } from '../game/special.mjs'
 import { dragRate } from '../game/drag.mjs'
 import assert from 'node:assert/strict'
-import { extendChain, hint, levels, play, ended, createLevel, floodMs } from '../game/engine.mjs'
+import { advanceFlood, extendChain, hint, levels, play, ended, createLevel, floodMs } from '../game/engine.mjs'
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 try {
   const page = await browser.newPage({
@@ -28,6 +28,11 @@ try {
     window.decoded = 0
     window.specials = 0
     window.splashes = []
+    const connect = AudioBufferSourceNode.prototype.connect
+    AudioBufferSourceNode.prototype.connect = function (output, ...args) {
+      if (this.buffer?.sampleRate === 24000 && this.buffer.duration === 0.5) window.streamGain = output.gain
+      return connect.call(this, output, ...args)
+    }
     const playSound = AudioBufferSourceNode.prototype.start
     AudioBufferSourceNode.prototype.start = function (...args) {
       if (this.buffer?.numberOfChannels === 2 && this.buffer.sampleRate === dragRate) window.drags++
@@ -78,6 +83,10 @@ try {
       const spent = expected.s.timeMs - after.timeMs
       assert.ok(after.timeMs <= floodMs && spent > 0, 'The inflow continues between scoring waves')
       assert.ok(after.elapsedMs > before.elapsedMs)
+      if (expected.s.timeMs < floodMs) {
+        advanceFlood(expected.s, after.elapsedMs - before.elapsedMs)
+        assert.ok(Math.abs(expected.s.timeMs - after.timeMs) < 1, 'Matches and elapsed time set the waterline')
+      }
       expected.s.timeMs = after.timeMs
       expected.s.elapsedMs = after.elapsedMs
     }
@@ -93,11 +102,11 @@ try {
   assert.equal(await page.locator('#pause').count(), 0)
   const score = await page.locator('#goals').boundingBox()
   assert.ok(score.x + score.width > page.viewportSize().width * 0.93)
-  assert.equal(await page.locator('.legend span').textContent(), 'The Flood')
+  assert.equal(await page.locator('footer').innerText(), '')
+  assert.equal(await page.locator('#meter').count(), 0)
   assert.ok(await page.locator('#sheet').isHidden())
   const dev = page.locator('#flood-dev')
   assert.ok(await dev.isHidden())
-  assert.equal(await page.locator('.legend button').count(), 0)
   await page.getByRole('button', { name: 'Menu' }).tap()
   const repo = page.getByRole('link', { name: 'GitHub' })
   assert.ok(await repo.locator('svg').isVisible())
@@ -254,10 +263,6 @@ try {
   await commit(2, 3, async (a, b) => {
     await swipe(a, b)
     await page.getByText('No swaps  ·  Fresh stones').waitFor()
-    const remaining = () => page.locator('#meter i').evaluate((el) => parseFloat(el.style.width))
-    const before = await remaining()
-    await page.waitForTimeout(1100)
-    assert.ok((await remaining()) < before)
   })
   assert.ok(await page.locator('#sheet').isHidden())
   await commit(...hint((await state()).grid), swipe)
@@ -273,17 +278,7 @@ try {
   await page.getByText('Resume', { exact: true }).waitFor()
   assert.deepEqual(await state(), interrupted)
   await page.getByText('Resume', { exact: true }).tap()
-  await page.evaluate(() => {
-    const meter = document.querySelector('#meter i')
-    let before = parseFloat(meter.style.width)
-    new MutationObserver(() => {
-      const remaining = parseFloat(meter.style.width)
-      if (remaining > before) window.receded = true
-      before = remaining
-    }).observe(meter, { attributeFilter: ['style'] })
-  })
   await commit(31, 30, swipe)
-  assert.ok(await page.evaluate(() => window.receded))
   const splashes = await page.evaluate(() => window.splashes)
   assert.ok(splashes.filter((duration) => duration === 0.5).length >= 3, 'continuous running water')
   assert.ok(splashes.some((duration) => duration >= 0.8), 'rock entries')
@@ -305,7 +300,15 @@ try {
   console.log('Submerged audio, timeout during a cascade and high score passed')
   await page.locator('#sheet .primary').tap()
   await loadSave({ ...createLevel(0), timeMs: 1800 }, true)
+  const volume = () => page.evaluate(() => window.streamGain.value)
+  await page.waitForTimeout(1000)
+  const playing = await volume()
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('fault-line.1')).state.timeMs === 0)
+  await page.waitForTimeout(400)
+  assert.ok(Math.abs(await volume() - playing) < 0.05, 'Steady water volume at timeout')
   await page.getByText('Overwhelmed', { exact: true }).waitFor()
+  await page.waitForTimeout(400)
+  assert.ok(Math.abs(await volume() - playing) < 0.05, 'Steady water volume on the results screen')
   assert.equal((await state()).timeMs, 0)
   await page.locator('#sheet .primary').tap()
   assert.equal((await state()).phase, 'flood')
