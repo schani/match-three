@@ -28,6 +28,7 @@ const pages = new Map([
   ]),
   ['/', 'index.html'],
   ['/index.html', 'index.html'],
+  ['/first-crystal.html', 'first-crystal.html'],
   ['/fault-line.jpg', 'fault-line.jpg'],
 ])
 const server = createServer((req, res) => {

@@ -284,6 +284,20 @@ function openPanel(name) {
     }
     return b
   }
+  const pickLevel = () => {
+    sheet.replaceChildren()
+    el('small', 'Fault Line')
+    el('h1', 'Levels').id = 'heading'
+    btn(level().title, end ? restart : closePanel, 'Best ' + (best[s.index] || 0).toLocaleString())
+    btn('First Crystal', () => {
+      try {
+        sessionStorage.setItem('fault-line.level', 'first-crystal')
+      } catch {}
+      location.href = 'first-crystal.html'
+    })
+    btn('Back', () => openPanel(name), '', 'primary')
+    sheet.querySelector('button').focus({ preventScroll: true })
+  }
   const restart = () => start(createLevel(spillway, Math.floor(Math.random() * 4294967296)))
   if (!end) el('small', 'Fault Line')
   el('h1', end ? 'Overwhelmed' : level().title).id = 'heading'
@@ -303,6 +317,7 @@ function openPanel(name) {
     btn('Resume', closePanel, '', 'primary')
     btn('Restart level', restart)
   }
+  btn('Levels', pickLevel)
   btn(
     'Audio',
     () => {

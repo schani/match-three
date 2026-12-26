@@ -1,4 +1,4 @@
-import { build } from 'esbuild'
+import { build, transform } from 'esbuild'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import sharp from 'sharp'
@@ -101,14 +101,28 @@ if (!html.includes('globalThis.faultAssets=') || !html.includes('data:font/woff2
 writeFileSync('dist/index.html', html)
 console.log('index.html · ' + Math.ceil(Buffer.byteLength(html) / 1024) + ' KiB single-file build')
 
+// The level's scripts share one scope, and its workers are built from the source of its functions.
+const crystal = 'first-crystal/'
+const scripts = /(?:<script src="[^"]+"><\/script>\s*)+/
+const level = read(crystal + 'index.html').toString()
+const sources = [...level.match(scripts)[0].matchAll(/src="([^"]+)"/g)].map(([, src]) => read(crystal + src))
+const { code: levelCode } = await transform(sources.join('\n'), { minify: true })
+const levelHtml = level
+  .replace('marcellus.woff2', () => data('font/woff2', read(crystal + 'marcellus.woff2')))
+  .replace(scripts, () => '<script>' + levelCode + '</script>\n')
+writeFileSync('dist/first-crystal.html', levelHtml)
+console.log('first-crystal.html · ' + Math.ceil(Buffer.byteLength(levelHtml) / 1024) + ' KiB')
+
 await sharp('concept/fault-line-card.png').resize(1200, 600).jpeg({ quality: 88 }).toFile('dist/fault-line.jpg')
 
-const assets = ['manifest.webmanifest', 'icons/180.png', 'icons/192.png', 'icons/512.png']
+const assets = ['first-crystal.html', 'manifest.webmanifest', 'icons/180.png', 'icons/192.png', 'icons/512.png']
 mkdirSync('dist/icons', { recursive: true })
 const worker = readFileSync('game/sw.js', 'utf8')
 const hash = createHash('sha256').update(worker).update(readFileSync('dist/index.html'))
 for (const path of assets) {
-  const file = path.endsWith('.png') ? await sharp(read(path)).png({ palette: true }).toBuffer() : read(path)
+  const file = path.endsWith('.html')
+    ? readFileSync('dist/' + path)
+    : path.endsWith('.png') ? await sharp(read(path)).png({ palette: true }).toBuffer() : read(path)
   hash.update(file)
   writeFileSync('dist/' + path, file)
 }

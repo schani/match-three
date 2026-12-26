@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#a9c3d6">
+<title>First Crystal</title>
+<link rel="icon" type="image/png" sizes="192x192" href="./icons/192.png">
+<script>
+// Only the level picker leads here.
+if (location.protocol !== 'file:') {
+  let picked = true
+  try { picked = sessionStorage.getItem('fault-line.level') === 'first-crystal' } catch {}
+  if (!picked) location.replace('./')
+}
+</script>
+<style>
+@font-face { font-family: Marcellus; src: url(marcellus.woff2) }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent }
+html, body { height: 100%; margin: 0; background: #a9c3d6; overflow: hidden; font: 16px/1.4 Marcellus, serif; color: #12304f; overscroll-behavior: none }
+main { position: relative; height: 100dvh; max-width: 100vw; aspect-ratio: 720 / 1560; margin: auto; opacity: 0; transition: opacity 1s }
+@media (max-aspect-ratio: 5 / 8) { main { width: 100vw; aspect-ratio: auto } }
+.ready main { opacity: 1 }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; user-select: none }
+#wait { position: fixed; inset: 0; display: grid; place-items: center; letter-spacing: .12em }
+.ready #wait { display: none }
+nav button { position: absolute; bottom: max(14px, env(safe-area-inset-bottom)); width: 48px; height: 48px; border: 0; background: none; color: inherit; cursor: pointer }
+#sound { left: 10px }
+#menu { right: 10px }
+nav svg { width: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round }
+#sound.off .waves { display: none }
+</style>
+<body>
+<div id="wait">GROWING ICE</div>
+<main>
+  <canvas id="ice"></canvas>
+  <canvas id="hud" aria-label="A board of 49 ice crystals. Drag one onto a neighbor to match three."></canvas>
+  <nav>
+    <button id="sound" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="waves" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/></svg></button>
+    <button id="menu" aria-label="Menu" onclick="location.href = './index.html'"><svg viewBox="0 0 24 24"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
+  </nav>
+</main>
+<script src="rules.js"></script>
+<script src="frost.js"></script>
+<script src="crystal.js"></script>
+<script src="flake.js"></script>
+<script src="ice.js"></script>
+<script src="rubble.js"></script>
+<script src="render.js"></script>
+<script src="relics.js"></script>
+<script src="music.js"></script>
+<script src="sound.js"></script>
+<script src="specials.js"></script>
+<script src="main.js"></script>
