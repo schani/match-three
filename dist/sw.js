@@ -1,6 +1,6 @@
 const scope = self.registration.scope
 const prefix = 'match-three:' + scope + ':'
-const version = prefix + '83ce573bf7e6a405'
+const version = prefix + '896f38e98889a83e'
 const home = new URL('index.html', scope).href
 const assets = ["spillway.html","first-crystal.html","manifest.webmanifest","icons/180.png","icons/192.png","icons/512.png","sounds/air-dusk.mp3","sounds/air-rain.mp3","sounds/house.mp3","sounds/balloon.mp3","sounds/cartoon.mp3","sounds/choir.mp3","sounds/crisp.mp3","sounds/foe.mp3","sounds/gremlins.mp3","sounds/grownups.mp3","sounds/guest.mp3","sounds/jelly.mp3","sounds/kitchen.mp3","sounds/mouth.mp3","sounds/orchestra.mp3","sounds/swamp.mp3","sounds/toybox.mp3"]
 // Small screens get smaller pictures. Whichever size is here has to do while offline.

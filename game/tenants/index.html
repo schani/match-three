@@ -47,35 +47,7 @@
       <div id="rest">
         <button id="again">Start over</button>
         <button id="sound">Sound <b></b></button>
-        <button id="effects">Effects <b></b></button>
-        <button id="extras">Guests, sounds, physics <b>›</b></button>
       </div>
-    </section>
-    <section id="drawer" hidden>
-      <header>
-        <div id="tabs" role="tablist">
-          <button role="tab" data-tab="guests">Guests</button>
-          <button role="tab" data-tab="sounds">Sounds</button>
-          <button role="tab" data-tab="faces">Faces</button>
-          <button role="tab" data-tab="feel">Feel</button>
-        </div>
-        <button class="round" id="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
-      </header>
-      <div id="guests"></div>
-      <div id="sounds">
-        <h2>Pack</h2>
-        <div class="chips" id="packs"></div>
-        <h2>Voices</h2>
-        <div class="chips" id="casts"></div>
-        <h2>Mix your own</h2>
-        <div id="mix"></div>
-      </div>
-      <div id="faces" hidden><canvas></canvas></div>
-      <form id="feel" hidden>
-        <h2>Weather</h2>
-        <div class="chips" id="sky" role="radiogroup" aria-label="Weather"></div>
-        <p id="speed"></p>
-      </form>
     </section>
     <script type="module" src="main.mjs"></script>
   </body>

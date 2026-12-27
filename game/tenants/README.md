@@ -40,13 +40,13 @@ Match-three in an apartment house, the first level of the app. Pictures and soun
 
   ![In the air; three stages; it spills; freed](rubbish.jpg)
 
-- **Guests** have powers. Tap one, or drag it onto a neighbor to pass on that color; two guests swapped go off at double strength. The first rent has only Little Bruno; every rent paid adds the one you pick, simple ones offered first. Four at once bring one of those, five two, seven three; so does a chain reaction of five bursts after the player's own. One also comes when busts leave no move. The guest list shows all thirteen, each with an Invite button.
+- **Guests** have powers. Tap one, or drag it onto a neighbor to pass on that color; two guests swapped go off at double strength. The first rent has only Little Bruno; every rent paid adds the one you pick, simple ones offered first. Four at once bring one of those, five two, seven three; so does a chain reaction of five bursts after the player's own. One also comes when busts leave no move.
 
   ![All thirteen guests, and three at work](guests.jpg)
 
-- **☰** pauses. From there: other levels, start over, sound, effects, and the drawer with guests, sounds, faces, weather and physics.
+- **☰** pauses. From there: other levels, start over and sound.
 - **Levels** lead to The Spillway and First Crystal. The game saves itself and waits, paused, when you come back.
-- **Effects: Gentle** turns off shaking. It follows the system's reduced-motion setting until changed.
+- Nothing shakes when the system asks for reduced motion.
 
 | File | Job |
 | --- | --- |
@@ -74,6 +74,6 @@ Match-three in an apartment house, the first level of the app. Pictures and soun
 | `weather.mjs` | Wind, rain and leaks |
 | `sound.mjs` | Packs, voices, band, echo, ambience |
 
-It aims for 120 frames a second on one opaque canvas. iPhones use the clock in [timing.mjs](../timing.mjs), since Safari holds pages at 60. A late processor gets fewer physics steps; late graphics, fewer pixels. Feel shows the current rate.
+It aims for 120 frames a second on one opaque canvas. iPhones use the clock in [timing.mjs](../timing.mjs), since Safari holds pages at 60. A late processor gets fewer physics steps; late graphics, fewer pixels.
 
 Art comes from GPT Image 2.6 on fal (`make-art.mjs`, `cut-art.mjs`), sounds from ElevenLabs (`make-sounds.mjs`, `cut-sounds.mjs`).

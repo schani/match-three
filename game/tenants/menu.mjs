@@ -2,8 +2,8 @@
 import { guests } from './guests.mjs'
 const $ = (id) => document.getElementById(id), money = (n) => '$' + n.toLocaleString('en-US')
 
-// flags: name => whether it is on. flip: name => switches it. more: opens the drawer. keep: saves the game.
-export function createMenu({ board, sound, store, flags, flip, more, keep }) {
+// muted: whether the sound is off. mute: switches it. keep: saves the game.
+export function createMenu({ board, sound, store, muted, mute, keep }) {
   const sheet = $('sheet'), [here, ...others] = $('levels').children
   const over = () => board.over === Infinity
   function write() {
@@ -12,8 +12,7 @@ export function createMenu({ board, sound, store, flags, flip, more, keep }) {
     $('stats').replaceChildren(...[money(board.score), 'Lease ' + board.level, `Guests ${board.crew.length}/${guests.length}`, 'Best ' + money(Math.max(best, board.score))].map((s) => Object.assign(document.createElement('span'), { textContent: s })))
     $('go').textContent = over() ? 'Try again' : 'Resume'
     $('again').hidden = over()
-    $('sound').lastChild.textContent = flags.sound() ? 'On' : 'Off'
-    $('effects').lastChild.textContent = flags.effects() ? 'Full' : 'Gentle'
+    $('sound').lastChild.textContent = muted() ? 'Off' : 'On'
   }
   function show(on) {
     sheet.hidden = !on
@@ -27,7 +26,7 @@ export function createMenu({ board, sound, store, flags, flip, more, keep }) {
     close: () => over() || show(false),
     end() {
       if (board.score > (store('best') || 0)) store('best', board.score)
-      if ($('drawer').hidden) show(true)
+      show(true)
     },
   }
   const go = () => {
@@ -47,7 +46,6 @@ export function createMenu({ board, sound, store, flags, flip, more, keep }) {
   press(here, go)
   for (const b of others) press(b, () => visit(b.dataset.level))
   press($('again'), () => (board.restart(), show(false)))
-  for (const id of ['sound', 'effects']) press($(id), () => (flip[id](), write()))
-  press($('extras'), () => (show(false), (board.paused = true), more()))
+  press($('sound'), () => (mute(), write()))
   return menu
 }

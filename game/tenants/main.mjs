@@ -3,8 +3,8 @@ import { FIRST, kinds } from './families.mjs'
 import { BAG, BUST, guests, isBag, isBust, isGuest, isTenant, isWall } from './guests.mjs'
 import { Show } from './show.mjs'
 import { Hall } from './hall.mjs'
-import { Mind, Face, cast, names, pick } from './rig.mjs'
-import { drawFace, drawTenant, faceDirty, ink, clamp, mix, print, white, xray } from './draw.mjs'
+import { Mind, Face, pick } from './rig.mjs'
+import { drawFace, faceDirty, clamp, mix, print, white, xray } from './draw.mjs'
 import { guestBody, guestPose } from './costumes.mjs'
 import { Boom, spring as back } from './boom.mjs'
 import { compiled, createStage } from './pen.mjs'
@@ -18,8 +18,8 @@ import { Light, shade } from './light.mjs'
 import { Rooms } from './rooms.mjs'
 import { Limbs, gloves } from './limbs.mjs'
 import { Weather } from './weather.mjs'
-import { createSound, packs, casts, events } from './sound.mjs'
-import { file, pictures } from './files.mjs'
+import { createSound } from './sound.mjs'
+import { pictures } from './files.mjs'
 import { tune } from './soft.mjs'
 import { row } from '../engine.mjs'
 import { animate, gameCanvas, waterScale } from '../timing.mjs'
@@ -32,11 +32,12 @@ const store = (k, v) => {
   } catch {}
 }
 Object.assign(tune, { melt: 0.95, softness: 0.55, bounce: 0.55 })
-let speed = 1, auto = false
+let auto = false
 const sound = createSound(), limbs = new Limbs(), weather = new Weather(sound)
 let landlord, street, rooms, show, hall, menu
-const opt = Object.assign({ gentle: matchMedia('(prefers-reduced-motion: reduce)').matches, buzz: true, below: true, air: true, sky: 'auto' }, store('opt'))
-const buzz = (p) => opt.buzz && navigator.vibrate?.(p)
+const gentle = matchMedia('(prefers-reduced-motion: reduce)').matches
+let muted = !!store('opt')?.mute
+const buzz = (p) => navigator.vibrate?.(p)
 
 const board = new Game((name, x, d, b) => {
   if (name === 'pop') burst(x, d)
@@ -58,7 +59,7 @@ const board = new Game((name, x, d, b) => {
   if (name === 'land') {
     if (isBust(b)) {
       sound.one('bust-land', x, clamp(d / 14, 0.15, 1), 0.92 + 0.16 * b.seed)
-      if (d > 7) board.world.shove(x, b.cy + 0.5, 2.4, 1.6), rooms.rattle(x, b.cy, 1.2), buzz(40), opt.gentle || (boom.speed[1] += 14 * d)
+      if (d > 7) board.world.shove(x, b.cy + 0.5, 2.4, 1.6), rooms.rattle(x, b.cy, 1.2), buzz(40), gentle || (boom.speed[1] += 14 * d)
       return
     }
     if (isBag(b)) return sound.one('bag-land', x, clamp(d / 24, 0.1, 0.5), 1.2)
@@ -68,7 +69,7 @@ const board = new Game((name, x, d, b) => {
   if (name === 'win' || name === 'lose') {
     sound.one(name, 3.5, 0.6)
     buzz(name === 'win' ? [30, 50, 30, 50, 90] : 220)
-    if (name === 'win') hall.ready(board.bench.slice(0, 2)), sound.one('cheer', 3.5, 0.9), hop(3.5, 7, 4, 1), (party = 2.4), opt.below && kinds.forEach((k) => sound.band.hire(k, 6))
+    if (name === 'win') hall.ready(board.bench.slice(0, 2)), sound.one('cheer', 3.5, 0.9), hop(3.5, 7, 4, 1), (party = 2.4), kinds.forEach((k) => sound.band.hire(k, 6))
     for (const b of board.world.bodies) b.mind?.feel(name === 'win' ? pick(['starry', 'laugh', 'whee', 'love']) : pick(['scream', 'cry', 'shock', 'scared']), 3, 9)
   }
   if (name === 'reach') sound.say(d.b.kind, 'fear', x, 0.6)
@@ -104,7 +105,7 @@ const board = new Game((name, x, d, b) => {
   if (name === 'bye') show.leave(d)
   if (name === 'burp') {
     buzz(180)
-    if (!opt.gentle) (boom.speed[1] -= 200), (boom.speed[2] += 0.7)
+    if (!gentle) (boom.speed[1] -= 200), (boom.speed[2] += 0.7)
     for (const b of board.world.bodies) for (let i = 1; i < b.v.length; i += 2) b.v[i] -= 5 + 9 * Math.exp((b.cy - 7) * 0.5)
     for (const b of board.world.bodies) b.mind?.stir('hit', 1.6, 5)
   }
@@ -133,7 +134,7 @@ function burst(x, { n, chain, y, group }) {
   buzz(solo ? 8 : Math.min(70, 12 * n))
   sound.dip(solo ? 0.2 : n > 4 || chain > 2 ? 0.75 : 0.45)
   if (!solo) sound.chime(x, n, chain)
-  if (opt.below) sound.band.hire(group.kind, 4 + n)
+  sound.band.hire(group.kind, 4 + n)
   boom.pop(group)
   sound.play(n > 4 || chain > 3 ? 'big' : 'pop', x, { n, chain })
   if (n > 4 || chain > 3) sound.play('pop', x, { n, chain })
@@ -261,110 +262,9 @@ landlord = new Landlord(kit)
 board.source = landlord.source
 street = new Street(kit)
 
-// ---- drawer
-const chip = (box, label, on) => {
-  const b = document.createElement('button')
-  b.type = 'button'
-  b.setAttribute('role', 'radio')
-  b.textContent = label
-  b.onclick = () => (sound.start(), on())
-  box.append(b)
-  return b
-}
-Object.assign(sound.mix, store('mix') || {})
-sound.cast = store('cast') ?? 'gremlins'
-const samples = { n: 3, chain: 1, speed: 9 }
-// Loading a pack takes a moment the first time.
-const demo = (fn) => sound.load().then(() => setTimeout(fn, 90))
-const packChips = packs.map(([id, label]) => chip($('packs'), label, () => {
-  for (const k in sound.mix) sound.mix[k] = id
-  showMix()
-  demo(() => ['melt', 'pop', 'land', 'eye'].forEach((n, i) => setTimeout(() => sound.play(n, 3.5, samples), [0, 520, 950, 1150][i])))
-}))
-const castChips = casts.map(([id, label]) => chip($('casts'), label, () => {
-  sound.cast = id
-  showMix()
-  demo(() => ['joy', 'fear', 'poke', 'strain'].forEach((a, i) => setTimeout(() => sound.say([0, 1, 3, 2][i], a, 3.5, 0.6), i * 620)))
-}))
-$('packs').setAttribute('role', 'radiogroup')
-$('casts').setAttribute('role', 'radiogroup')
-const mixRows = Object.entries(events).map(([id, [label]]) => {
-  const r = document.createElement('div')
-  r.className = 'row'
-  r.innerHTML = `<b>${label}</b><button aria-label="Previous ${label}">‹</button><span></span><button aria-label="Next ${label}">›</button><button class="hear" aria-label="Play ${label}"></button>`
-  const [prev, next, hear] = r.querySelectorAll('button')
-  const listen = () => demo(() => sound.play(id, 3.5, samples))
-  const turn = (d) => {
-    sound.start()
-    const i = packs.findIndex((p) => p[0] === sound.mix[id])
-    sound.mix[id] = packs[(i + d + packs.length) % packs.length][0]
-    showMix()
-    listen()
-  }
-  prev.onclick = () => turn(-1)
-  next.onclick = () => turn(1)
-  hear.onclick = () => (sound.start(), listen())
-  $('mix').append(r)
-  return [id, r.querySelector('span')]
-})
-function showMix() {
-  const used = new Set(Object.values(sound.mix))
-  packs.forEach(([id], i) => packChips[i].setAttribute('aria-checked', used.size === 1 && used.has(id)))
-  casts.forEach(([id], i) => castChips[i].setAttribute('aria-checked', sound.cast === id))
-  for (const [id, span] of mixRows) span.textContent = packs.find((p) => p[0] === sound.mix[id])[1]
-  store('mix', sound.mix)
-  store('cast', sound.cast)
-}
-showMix()
-
-let tab = 'guests'
-function openTab(id) {
-  tab = id
-  for (const b of $('tabs').children) {
-    b.setAttribute('aria-selected', b.dataset.tab === id)
-    $(b.dataset.tab).hidden = b.dataset.tab !== id
-  }
-}
-for (const b of $('tabs').children) b.onclick = () => openTab(b.dataset.tab)
-openTab(tab)
-const drawer = (open) => {
-  $('drawer').hidden = !open
-  if (!open) for (const c of $('drawer').querySelectorAll('canvas')) c.width = 0
-}
-$('close').onclick = () => (drawer(false), menu.open())
-
-const field = (label, props, set, show) => {
-  const r = document.createElement('label'), input = document.createElement('input'), out = document.createElement('output')
-  Object.assign(input, props)
-  const read = () => (props.type === 'range' ? +input.value : input.checked)
-  const put = () => (out.textContent = show ? show(read()) : '')
-  input.oninput = () => (set(read()), put())
-  put()
-  r.append(label, input, out)
-  $('feel').append(r)
-}
-const two = (n) => n.toFixed(2)
-for (const [label, key, min, max] of [['Softness', 'softness', 0, 1], ['Bounce', 'bounce', 0, 1], ['Blast', 'blast', 0, 2], ['Fuse time', 'melt', 0.3, 1.8]])
-  field(label, { type: 'range', min, max, step: 0.01, value: tune[key] }, (n) => (tune[key] = n), two)
-field('Speed', { type: 'range', min: 0.1, max: 1, step: 0.01, value: 1 }, (n) => (speed = n), two)
-field('Free swaps', { type: 'checkbox' }, (on) => (board.free = on))
-field('Autoplay', { type: 'checkbox' }, (on) => (auto = on))
-const keep = (key, set = () => {}) => (on) => ((opt[key] = on), set(on), store('opt', opt))
-const applied = {
-  gentle: (on) => (boom.gentle = on),
-  below: (on) => on || sound.band.until.fill(0),
-  air: (on) => (sound.ambience = on),
-}
-for (const k in applied) applied[k](opt[k])
-for (const [label, key] of [['Band', 'below'], ['Ambience', 'air'], ...(navigator.vibrate ? [['Vibration', 'buzz']] : [])]) field(label, { type: 'checkbox', checked: opt[key] }, keep(key, applied[key]))
-const skies = [['auto', 'Showers'], ['clear', 'Dry'], ['rain', 'Rain']]
-const skyChips = skies.map(([id, label]) => chip($('sky'), label, () => (keep('sky')(id), showSky())))
-function showSky() {
-  weather.mode = opt.sky
-  skies.forEach(([id], i) => skyChips[i].setAttribute('aria-checked', id === opt.sky))
-}
-showSky()
-if (opt.mute) sound.toggle()
+// ---- the pause screen, and keeping the game
+boom.gentle = gentle
+if (muted) sound.toggle()
 function saveGame() {
   // While the rent is being settled, what was saved before it stays.
   if (!board.paid() || board.offer) store('game', board.save())
@@ -374,80 +274,17 @@ document.addEventListener('visibilitychange', () => {
   sound.rest(document.hidden)
   if (!document.hidden) return
   saveGame()
-  if ($('drawer').hidden) menu.open()
+  menu.open()
 })
 menu = createMenu({
-  board, sound, store,
-  flags: { sound: () => !opt.mute, effects: () => !opt.gentle },
-  flip: { sound: () => keep('mute', () => sound.toggle())(!opt.mute), effects: () => keep('gentle', applied.gentle)(!opt.gentle) },
-  more: () => drawer(true),
-  keep: saveGame,
+  board, sound, store, keep: saveGame,
+  muted: () => muted,
+  mute() {
+    muted = !muted
+    sound.toggle()
+    store('opt', { mute: muted })
+  },
 })
-
-// Who drops in, and a way to have them over now.
-const album = guests.map((g, i) => {
-  const r = document.createElement('div')
-  r.className = 'guest'
-  r.innerHTML = `<canvas width="0" height="152"></canvas><div><b>${g.name}</b><p>${g.line}</p></div><button aria-label="Invite ${g.name}">Invite</button>`
-  r.lastChild.onclick = () => {
-    sound.start()
-    if (board.invite(FIRST + i)) drawer(false), menu.close()
-    else sound.play('nope', 3.5)
-  }
-  $('guests').append(r)
-  return { r, c: null, mind: new Mind(FIRST + i) }
-})
-async function photos() {
-  const { sheet } = art[guests[0].id], all = await createImageBitmap(await file(sheet.path)), k = all.width / sheet.width
-  for (const [i, a] of album.entries()) {
-    const { x, y, width, height } = art[guests[i].id]
-    a.photo = await createImageBitmap(all, x * k, y * k, width * k, height * k)
-  }
-}
-function drawAlbum(dt) {
-  photos.done ??= photos()
-  const from = $('guests').scrollTop, to = from + $('guests').clientHeight
-  for (const [i, a] of album.entries()) {
-    const { r, mind, photo } = a
-    const y = r.offsetTop - $('guests').offsetTop
-    if (!photo || y > to || y + r.offsetHeight < from) continue
-    const c = (a.c ??= r.firstChild.getContext('2d'))
-    if (!c.canvas.width) c.canvas.width = 144
-    mind.step(dt, Math.sin(v.t * 0.7 + i) * 0.8, Math.sin(v.t * 0.5 + i) * 0.5, 'idle')
-    c.setTransform(2, 0, 0, 2, 0, 0)
-    c.clearRect(0, 0, 72, 76)
-    c.save()
-    c.translate(36, 45)
-    c.scale(48, 48)
-    guestPose(c, FIRST + i, v.t)
-    guestBody(c, FIRST + i, photo)
-    drawFace(c, FIRST + i, mind.face)
-    c.restore()
-  }
-}
-
-// Every expression on every family.
-const gallery = names.map((n) => cast.slice(0, FIRST).map(() => Object.assign(new Face(n), { x: 0, y: 0 })))
-function drawGallery(dt) {
-  const c = $('faces').firstChild, w = $('faces').clientWidth - 32, s = w / (FIRST + 1.1), line = s * 1.12, k = Math.min(2, devicePixelRatio)
-  const H = names.length * line + 8, from = $('faces').scrollTop - line, to = from + $('faces').clientHeight + line * 2
-  if (c.width !== Math.round(w * k)) (c.width = Math.round(w * k)), (c.height = Math.round(H * k)), (c.style.height = H + 'px')
-  const g = c.getContext('2d')
-  g.setTransform(k, 0, 0, k, 0, 0)
-  g.clearRect(0, 0, w, H)
-  names.forEach((n, r) => {
-    const y = (r + 0.55) * line
-    if (y < from || y > to) return
-    g.fillStyle = ink
-    g.font = "400 12px 'Bangers'"
-    g.textAlign = 'left'
-    g.fillText(n, 0, y + 5)
-    gallery[r].forEach((f, kind) => {
-      f.step(dt, Math.sin(v.t * 0.7 + kind) * 0.8, Math.sin(v.t * 0.5) * 0.5)
-      drawTenant(g, kind, s * (1.6 + kind), y, s * 0.94, f, { seed: 0 })
-    })
-  })
-}
 
 // ---- pointer
 let hand = null, picked = null, wish = null
@@ -459,7 +296,6 @@ const letGo = () => {
 const zone = (e) => (e.clientY < area.top.h ? 'top' : e.clientY > area.bottom.y ? 'bottom' : '')
 element.addEventListener('pointerdown', (e) => {
   sound.start()
-  if (!$('drawer').hidden) return drawer(false), menu.open()
   if (menu.shown) return menu.close()
   if (e.clientX < v.x || e.clientX > v.x + v.w) return
   // The newest finger counts, whatever the others rest on.
@@ -580,9 +416,7 @@ element.addEventListener('pointercancel', () => {
   v.hand = null
 })
 addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape') return
-  if (!$('drawer').hidden) drawer(false), menu.open()
-  else menu.shown ? menu.close() : menu.open()
+  if (e.key === 'Escape') menu.shown ? menu.close() : menu.open()
 })
 
 // What the move in hand would burst, from the first touch until it does.
@@ -858,15 +692,15 @@ function tick(dt) {
   if (boom.hold > 0) boom.hold -= dt
   else {
     // Whole steps in every frame: a remainder would show as a stutter. Much shorter ones would kick.
-    owed += dt * speed
+    owed += dt
     if (owed > 0.6 * DT) {
       const n = Math.max(1, Math.round(owed / DT))
       for (let i = 0; i < n && boom.hold <= 0; i++) step(owed / n)
       owed = 0
     }
-    dance(dt * speed)
+    dance(dt)
   }
-  boom.step(dt * speed)
+  boom.step(dt)
   v.t += dt
   v.dt = dt
   weather.step(dt, board.world.bodies, true)
@@ -876,9 +710,9 @@ function tick(dt) {
   const debut = board.offer || board.acts.some((a) => a.id === 'debut'), night = debut ? 0.95 : board.paid() ? 0 : board.over ? 1 : 0.85 * clamp(1 - board.time / HOUR) + 0.15 * weather.wet
   v.dusk += (night - v.dusk) * (1 - Math.exp(-dt * (debut ? 7 : board.over || board.paid() ? 3 : 1.6)))
   hall.step(dt, v.look(v.left + 3.5 * v.cell, v.top + 3 * v.cell))
-  feel(dt * speed)
+  feel(dt)
   offer(dt)
-  if (boom.hold <= 0) show.step(dt * speed)
+  if (boom.hold <= 0) show.step(dt)
   rooms.step(dt, board.paid() || board.over > 0)
   if (board.level !== lease) {
     lease = board.level
@@ -889,7 +723,7 @@ function tick(dt) {
   limbsStepArg.hand = hand
   limbsStepArg.t = v.t
   limbsStepArg.idle = DT < 1 / 200
-  limbs.step(dt * speed, limbsStepArg)
+  limbs.step(dt, limbsStepArg)
   sound.band.hurry(board.time < 15 && !board.nap && !board.over)
   sound.band.update()
   sound.air(landlord.air, weather.wet)
@@ -963,7 +797,7 @@ function render() {
   street.light(lamps, B)
   boom.light(lamps, v, board.groups)
   show.light(lamps, v)
-  if (!opt.gentle) lamps.glow(v.x + v.w / 2, 0, h * 0.7, '#cfd8ff', weather.flash * 0.8)
+  if (!gentle) lamps.glow(v.x + v.w / 2, 0, h * 0.7, '#cfd8ff', weather.flash * 0.8)
   c.between(drawBlobs)
   c.setTransform(dpr * cell, 0, 0, dpr * cell, left * dpr, top * dpr)
   boom.smear(c)
@@ -1010,9 +844,6 @@ function render() {
   gl.clearColor(0.169, 0.106, 0.271, 1)
   gl.clear(gl.COLOR_BUFFER_BIT)
   c.flush(X, Y, clipBox)
-  if (!$('drawer').hidden && tab === 'guests') drawAlbum(v.dt)
-  if (!$('drawer').hidden && tab === 'faces') drawGallery(v.dt)
-  if (!$('drawer').hidden && tab === 'feel') $('speed').textContent = `${Math.round(1000 / lag)} frames a second at ${Math.round(scale * 100)}% detail`
 }
 // Too slow: when the processor is late, take fewer steps; when the graphics are, draw fewer pixels.
 const resolution = waterScale()
@@ -1021,7 +852,7 @@ function govern(ms, spent) {
   lag += (ms - lag) * 0.04
   work += (spent - work) * 0.04
   quick += ((ms < 10) - quick) * 0.01
-  if (v.t < 4 || (/guests|faces/.test(tab) && !$('drawer').hidden)) return
+  if (v.t < 4) return
   if (work > (quick > 0.2 ? 5 : 10)) DT = 1 / 160
   const next = spent < ms * 0.6 ? resolution(ms) : scale
   if (next === scale || (next > scale && v.t < again)) return
@@ -1050,7 +881,7 @@ if (kept && board.restore(kept)) (lease = board.level), menu.open()
 await compiled(stage.gl)
 last = performance.now()
 globalThis.squish = {
-  board, show, tune, boom, sound, v, area, menu, rooms, weather, limbs, opt, page,
+  board, show, tune, boom, sound, v, area, menu, rooms, weather, limbs, page,
   get hand() { return hand },
   landlord, get hall() { return hall },
   get street() { return street },
