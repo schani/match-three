@@ -16,7 +16,10 @@ if (location.protocol !== 'file:') {
 <style>
 @font-face { font-family: Marcellus; src: url(marcellus.woff2) }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent }
-html, body { height: 100%; margin: 0; background: #a9c3d6; overflow: hidden; font: 16px/1.4 Marcellus, serif; color: #12304f; overscroll-behavior: none }
+/* iOS lays out an installed app one status bar short, until its page is as tall as the screen. */
+html { height: 100%; height: min(100lvh, calc(100% + env(safe-area-inset-top, 0px))) }
+body { height: 100% }
+html, body { margin: 0; background: #a9c3d6; overflow: hidden; font: 16px/1.4 Marcellus, serif; color: #12304f; overscroll-behavior: none }
 main { position: relative; height: 100dvh; max-width: 100vw; aspect-ratio: 720 / 1560; margin: auto; opacity: 0; transition: opacity 1s }
 @media (max-aspect-ratio: 5 / 8) { main { width: 100vw; aspect-ratio: auto } }
 .ready main { opacity: 1 }

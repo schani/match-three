@@ -219,27 +219,31 @@ canvas.addEventListener('webglcontextrestored', () => {
 })
 const v = { x: 0, w: 390, left: 6, top: 200, cell: 54, dpr: 1, t: 0, dt: 0, hand: null, dusk: 0, wind: 0, wet: 0 }
 let scale = 1, area = {}, inked = 0, lease = board.level
+const root = document.documentElement
 function layout() {
   const w = innerWidth, h = innerHeight
   if (!w || !h) return
+  // An installed app also has the screen behind the clock, which iOS blurs a little beyond. Only sky goes there.
+  const inset = parseFloat(getComputedStyle(root).getPropertyValue('--inset')) || 0, roof = inset && inset + 8, tall = h - roof
   v.w = Math.min(w, h * 0.62)
   v.x = (w - v.w) / 2
-  v.cell = Math.min((v.w - 14) / N, (h * 0.555) / N)
+  v.cell = Math.min((v.w - 14) / N, (tall * 0.555) / N)
   const size = v.cell * N
   v.left = (w - size) / 2
-  v.top = Math.round((h - size) * 0.545)
+  v.top = roof + Math.round((tall - size) * 0.545)
   v.dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(4.6e6 / (w * h))) * scale
   canvas.width = Math.round(w * v.dpr)
   canvas.height = Math.round(h * v.dpr)
   board.top = -v.top / v.cell
   blobs.resize(v.dpr * v.cell, board.top)
   area = {
-    top: { y: 0, h: v.top - 5 },
+    top: { y: roof, h: v.top - 5 - roof },
     bottom: { y: v.top + size + 5, h: h - v.top - size - 5 },
   }
   for (const a of Object.values(area)) a.u = Math.min(1.25, v.w / 390, (a.h - (a === area.bottom ? 50 : 0)) / (a === area.bottom ? 150 : 215))
   area.bottom.safe = h - 56
-  const css = document.documentElement.style
+  area.sky = { ...area.top, y: 0, h: v.top - 5 }
+  const css = root.style
   css.setProperty('--left', v.x + 'px')
   css.setProperty('--wide', v.w + 'px')
   css.setProperty('--top', v.top + 'px')
@@ -293,9 +297,10 @@ const letGo = () => {
   if (hand?.body) hand.body.pull = null
   hand = null
 }
-const zone = (e) => (e.clientY < area.top.h ? 'top' : e.clientY > area.bottom.y ? 'bottom' : '')
+const zone = (e) => (e.clientY < area.sky.h ? 'top' : e.clientY > area.bottom.y ? 'bottom' : '')
+// Phones let sound start only when a finger is lifted, not when it comes down.
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click']) addEventListener(type, () => sound.start(), true)
 element.addEventListener('pointerdown', (e) => {
-  sound.start()
   if (menu.shown) return menu.close()
   if (e.clientX < v.x || e.clientX > v.x + v.w) return
   // The newest finger counts, whatever the others rest on.
@@ -748,7 +753,7 @@ v.look = (x, y) => {
   lookOut[1] = dy / l
   return lookOut
 }
-const T = {}, B = {}, X = [0, 0, 0], Y = [0, 0, 0], blobOrg = [0, 0], blobOpts = { cell: 0, org: blobOrg, w: 0, h: 0, light: null, dusk: 0 }, printed = [], scRect = [0, 0, 0, 0]
+const T = {}, B = {}, S = {}, X = [0, 0, 0], Y = [0, 0, 0], blobOrg = [0, 0], blobOpts = { cell: 0, org: blobOrg, w: 0, h: 0, light: null, dusk: 0 }, printed = [], scRect = [0, 0, 0, 0]
 let rZoom = 1, rW = 0, rH = 0, rKx = 0, rKy = 0
 const drawBlobs = () => blobs.draw(X, Y, blobOpts)
 const cutBox = (q, m) => Math.round(clamp(q, 0, m))
@@ -776,12 +781,13 @@ function render() {
   const { dpr, cell, left, top } = v, w = innerWidth, h = innerHeight, c = page
   Object.assign(T, v, area.top)
   Object.assign(B, v, area.bottom)
+  Object.assign(S, v, area.sky)
   c.setTransform(dpr, 0, 0, dpr, 0, 0)
   c.save()
-  landlord.back(c, T)
+  landlord.back(c, T, S)
   c.restore()
-  curtain(c, landlord, T)
-  weather.rain(c, T)
+  curtain(c, landlord, S)
+  weather.rain(c, S)
   c.save()
   street.back(c, B)
   c.restore()

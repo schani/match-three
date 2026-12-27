@@ -1,12 +1,15 @@
 * { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
-html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+/* iOS lays out an installed app one status bar short, until its page is as tall as the screen. */
+html { --inset: env(safe-area-inset-top, 0px); height: 100%; height: min(100lvh, calc(100% + env(safe-area-inset-top, 0px))); }
+body { height: 100%; }
+html, body { overflow: hidden; overscroll-behavior: none; }
 body { --ink: #21173a; --paper: #fff3df; --sun: #ffc629; background: #2b1b45; color: var(--ink); font: 600 14px/1.2 ui-rounded, 'SF Pro Rounded', system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
 #stage { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; }
 button { all: unset; box-sizing: border-box; cursor: pointer; display: grid; place-items: center; }
 button:focus-visible { outline: 3px solid #5cf0d0; outline-offset: 1px; }
 .round { background: var(--paper); border: 2.5px solid var(--ink); border-radius: 22px; box-shadow: 2px 3px 0 var(--ink); }
 #more { position: fixed; right: calc(var(--left) + 8px); bottom: max(8px, env(safe-area-inset-bottom)); }
-#sheet { position: fixed; left: calc(var(--left) + 8px); width: calc(var(--wide) - 16px); top: clamp(8px, var(--top), calc(100% - 500px)); max-height: calc(100% - 16px); overflow: auto; padding: 16px 18px 18px; background: var(--paper); border: 3px solid var(--ink); border-radius: 26px; box-shadow: 4px 6px 0 var(--ink); animation: rise .32s cubic-bezier(.2, 1.3, .4, 1); }
+#sheet { position: fixed; left: calc(var(--left) + 8px); width: calc(var(--wide) - 16px); top: clamp(8px + var(--inset), var(--top), 100% - 500px); max-height: calc(100% - 16px - var(--inset)); overflow: auto; padding: 16px 18px 18px; background: var(--paper); border: 3px solid var(--ink); border-radius: 26px; box-shadow: 4px 6px 0 var(--ink); animation: rise .32s cubic-bezier(.2, 1.3, .4, 1); }
 #sheet[hidden], #sheet [hidden] { display: none; }
 #sheet small { display: block; margin-bottom: 4px; text-align: center; font-size: 13px; opacity: .72; }
 h1 { font: 400 clamp(32px, 10vw, 42px)/1 'Shrikhand'; text-align: center; }

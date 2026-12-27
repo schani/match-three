@@ -624,7 +624,7 @@ function choose(i) {
   selected = i === old ? -1 : i
   cue('select', 1, stereo(i), fx.immersion(i))
 }
-for (const type of ['pointerdown', 'pointerup'])
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'click'])
   document.addEventListener(type, () => unlock(sound), { capture: true })
 canvas.addEventListener('pointerdown', (e) => {
   if (panel || drag || !e.isPrimary || e.button !== 0) return

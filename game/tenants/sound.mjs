@@ -2,6 +2,7 @@
 import { createAudio } from './audio.mjs'
 import { file } from './files.mjs'
 import { FIRST, kinds } from './families.mjs'
+import { takeSpeaker } from '../speaker.mjs'
 
 export const packs = [
   ['jelly', 'Jelly'], ['mouth', 'Mouth'], ['balloon', 'Balloon'], ['toybox', 'Toybox'], ['cartoon', 'Cartoon'], ['kitchen', 'Kitchen'],
@@ -46,9 +47,10 @@ export function createSound() {
   const usesSynth = () => Object.values(mix).includes('synth')
   const state = { mix, cast: 'gremlins', start, play, one, say, toggle, load, warm, rest, band: null, dip, chime, air, ambience: true, get on() { return !!ctx && !muted } }
   function start() {
+    takeSpeaker(!muted)
     if (usesSynth()) synth.start()
     if (ctx) {
-      if (ctx.state === 'suspended') ctx.resume()
+      if (ctx.state !== 'running') ctx.resume().catch(() => {})
       return
     }
     ctx = new (window.AudioContext || window.webkitAudioContext)()
@@ -296,6 +298,7 @@ export function createSound() {
   }
   function toggle() {
     muted = !muted
+    takeSpeaker(!muted)
     synth.toggle()
     if (out) out.gain.setTargetAtTime(muted ? 0 : 0.9, ctx.currentTime, 0.02)
     return muted

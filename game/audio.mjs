@@ -1,6 +1,7 @@
 import { asset, gains } from './media.mjs'
 import { dragRate, dragSound } from './drag.mjs'
 import { specialRate, specialSound } from './special.mjs'
+import { takeSpeaker } from './speaker.mjs'
 import { runningWater, splashRenderer, splashRate } from './splash.mjs'
 const streamVolume = 1.62
 const renderSplashes = splashRenderer(),
@@ -152,6 +153,7 @@ function decoded(name, buffer) {
 }
 export function unlock(on) {
   enabled = on
+  takeSpeaker(on)
   if (!on || !(window.AudioContext || window.webkitAudioContext)) return
   if (!ctx) {
     ctx = new (window.AudioContext || window.webkitAudioContext)()
@@ -226,6 +228,8 @@ export function mix(on, isPaused) {
   music.gain.setTargetAtTime(paused ? 0.29 : 1, ctx.currentTime, 0.13)
   streamLevel()
   streamWater()
+  // Otherwise an installed app would keep the speaker while it is out of sight.
+  ctx[document.hidden ? 'suspend' : 'resume']().catch(() => {})
 }
 function tone(output, hz, end, amp, duration, delay = 0) {
   const wave = ctx.createOscillator(),

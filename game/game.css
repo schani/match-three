@@ -13,12 +13,18 @@
   color-scheme: dark;
   --accent: #b7e8ed;
 }
+/* iOS lays out an installed app one status bar short, until its page is as tall as the screen. */
+html {
+  height: 100vh;
+  height: min(100lvh, calc(100dvh + env(safe-area-inset-top, 0px)));
+}
 body {
   margin: 0;
-  height: 100vh;
-  height: 100dvh;
+  height: 100%;
   overflow: hidden;
   display: grid;
+  grid-template-rows: 100vh;
+  grid-template-rows: 100dvh;
   place-items: center;
   background: #050709;
   color: #f9f6ea;

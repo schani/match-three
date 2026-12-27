@@ -644,7 +644,10 @@ const crystalAt = p => { let best = CELL * 0.62, found = null; looks.forEach((l,
 function ask(l, dx, dy) { const i = looks.indexOf(l), across = Math.abs(dx) > Math.abs(dy), step = across ? Math.sign(dx) : N * Math.sign(dy); if (i < 0 || !beside[i].includes(i + step)) return; if (!trySwap(i, i + step) && (blocked() || !(free(i) && free(i + step)))) wish = { l, step, until: time + 1.3 } }
 // Phones let sound start only when a finger is lifted, not when it comes down. They also stop it whenever something else needs the speaker.
 let asleep = false
-const wake = () => { if (audio && audio.state !== 'running') audio.resume().catch(() => {}) }
+// An iPhone's silent switch mutes web pages. The installed app plays on, unless its own sound is off.
+const installed = navigator.standalone || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches
+const takeSpeaker = () => { if (navigator.audioSession && installed) navigator.audioSession.type = muted ? 'ambient' : 'playback' }
+const wake = () => { takeSpeaker(); if (audio && audio.state !== 'running') audio.resume().catch(() => {}) }
 if (!RECORD) {
   for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { asleep = !!audio && audio.state !== 'running' }, true)
   for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(type, wake, true)
@@ -720,7 +723,7 @@ async function begin() {
   window.game = { loadedIn: Math.round(performance.now() - loaded), advance, picture, events, canvas, hud, layout: () => ({ top: upper, height }), get state() { return { sharpness, time, score, best, chain, reach: flake.reach, blades: flake.grove.count, kinds: board, free: looks.map((_, i) => free(i)) } }, trySwap, flake, ices, view, put: (i, name) => { looks[i] = newSpecial(board[i], name); return board[i] } }
   if (RECORD) return
   openShop(work.finish())
-  setTimeout(() => { audio = new AudioContext(); sound = makeSound(audio, makeRandom(3)); sound.bed(audio.currentTime); sound.mute(muted) }, 60)
+  setTimeout(() => { takeSpeaker(); audio = new AudioContext(); sound = makeSound(audio, makeRandom(3)); sound.bed(audio.currentTime); sound.mute(muted) }, 60)
   let last = performance.now()
   const loop = now => {
     const gap = now - last; last = now; if (gap < 400) govern(gap)
@@ -734,5 +737,5 @@ async function begin() {
 const ticks = []
 function speed(now) { ticks.push(now); while (ticks[0] < now - 2000) ticks.shift(); let box = document.getElementById('speed'); if (!box) { box = document.body.appendChild(document.createElement('div')); box.id = 'speed'; box.style.cssText = 'position:fixed;top:max(8px,env(safe-area-inset-top));left:8px;font:14px/1.3 monospace;color:#fff;background:#0008;padding:4px 8px;white-space:pre;pointer-events:none' } if (ticks.length % 20) return; const gaps = ticks.slice(1).map((t, i) => t - ticks[i]).sort((a, b) => a - b); box.textContent = `${Math.round(((ticks.length - 1) * 1000) / (now - ticks[0]))} fps, worst ${Math.round(gaps[gaps.length - 1])} ms\n${canvas.width} x ${canvas.height}, detail ${view.fine}, pieces ${rubble.bodies.length}, sound ${audio?.state}` }
 // Whoever reaches for the button because there is no sound yet wants it on
-document.getElementById('sound').onclick = e => { if (asleep && !muted) { asleep = false; return } muted = !muted; sound?.mute(muted); e.currentTarget.classList.toggle('off', muted) }
+document.getElementById('sound').onclick = e => { if (asleep && !muted) { asleep = false; return } muted = !muted; takeSpeaker(); sound?.mute(muted); e.currentTarget.classList.toggle('off', muted) }
 begin().catch(e => { document.getElementById('wait').textContent = e.message })

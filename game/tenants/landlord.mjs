@@ -29,11 +29,11 @@ function billBase(c, w, h, u) {
   c.strokeRect(-13, -h / 2 - 6, 26, 11)
   text(c, 'RENT DUE', 0, -37 * u, 15 * u)
 }
-function chainBase(c, u) {
+function chainBase(c, u, up) {
   c.lineWidth = 1.8 * u
   c.strokeStyle = ink
   c.fillStyle = gold
-  for (let i = 0; i < 5; i++) (oval(c, 0, (3 + i * 6.4) * u, (i % 2 ? 1.6 : 2.9) * u, 4 * u), c.fill(), c.stroke())
+  for (let i = -Math.ceil(up / (6.4 * u)); i < 5; i++) (oval(c, 0, up + (3 + i * 6.4) * u, (i % 2 ? 1.6 : 2.9) * u, 4 * u), c.fill(), c.stroke())
 }
 function bezelBase(c, u) {
   const r = 31 * u
@@ -329,9 +329,10 @@ export class Landlord {
     const wide = lost && game.taken.length ? 1.25 : this.feed > 0 || game.taken.length ? 1 : nap ? 0.1 + 0.2 * this.breath + 0.03 * sin(v.t * 46) * (1 - this.breath) : 0
     this.open += (wide - this.open) * (1 - exp(-dt * (lost ? 5 : 24)))
   }
-  back(c, v) {
-    cover(c, this.art.dusk, v)
-    dim(c, v, v.dusk * 0.85)
+  // The sky goes on above his area where the screen does.
+  back(c, v, sky) {
+    cover(c, this.art.dusk, sky)
+    dim(c, sky, v.dusk * 0.85)
     this.live(v)
     const { game, face } = this, { u } = v, img = this.art.landlord, prey = game.reach?.b
     // Eyes on the prize, then on the watch, then on you.
@@ -357,7 +358,7 @@ export class Landlord {
     this.features(c, v, W, H)
     c.restore()
     this.lip = (foot - 0.155 * H * sy - v.y - v.h) / v.cell
-    dim(c, v, v.dusk * 0.3)
+    dim(c, sky, v.dusk * 0.3)
     this.bill(c, v, u)
     this.watch(c, v, u)
     this.purse(c, u)
@@ -522,13 +523,13 @@ export class Landlord {
     }
   }
   watch(c, v, u) {
-    const { game } = this, low = !game.nap && game.time < 12, pulse = 1 + 0.1 * this.beat * low, x = v.x + v.w - 44 * u, long = 64 * u, a = clamp(this.swing, -0.7, 0.7)
+    const { game } = this, low = !game.nap && game.time < 12, pulse = 1 + 0.1 * this.beat * low, x = v.x + v.w - 44 * u, long = v.y + 64 * u, a = (clamp(this.swing, -0.7, 0.7) * 64 * u) / long
     this.clock[0] = x - long * sin(a)
-    this.clock[1] = v.y - 3 + long * cos(a)
+    this.clock[1] = long * cos(a) - 3
     c.save()
-    c.translate(x, v.y - 3)
+    c.translate(x, -3)
     c.rotate(a)
-    keep(c, this.chainKeep, () => chainBase(c, u), u)
+    keep(c, this.chainKeep, () => chainBase(c, u, v.y), v.y * 8 + u)
     c.translate(0, long)
     if (pulse !== 1) c.scale(pulse, pulse)
     keep(c, this.bezelKeep, () => bezelBase(c, u), u)
