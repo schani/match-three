@@ -21,16 +21,17 @@ function iceKit() {
       return out
     }, p.rim)).filter(shape => shape.length > 2)
   }
-  // The same plates as solid pieces: position (3, z in thicknesses), edge distances (3), fragment, dice
+  // The same plates as solid pieces: position (3, z in thicknesses), edge distances (3), fragment, dice.
+  // And once more with a third of the triangles, for phones: every other corner, straight sides.
   function solidPlates(plates, random) {
-    const out = []; let slot = 0
+    const full = [], plain = []; let slot = 0, out = full
     const face = (a, b, c, ea, eb, ec, ox, oy, oz, n, dice) => {
       const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2], acx = c[0] - a[0], acy = c[1] - a[1], acz = c[2] - a[2]
       const flip = (aby * acz - abz * acy) * ox + (abz * acx - abx * acz) * oy + (abx * acy - aby * acx) * oz < 0
       if (flip) out.push(a[0], a[1], a[2], ea[0], ea[1], ea[2], n, dice, c[0], c[1], c[2], ec[0], ec[1], ec[2], n, dice, b[0], b[1], b[2], eb[0], eb[1], eb[2], n, dice)
       else out.push(a[0], a[1], a[2], ea[0], ea[1], ea[2], n, dice, b[0], b[1], b[2], eb[0], eb[1], eb[2], n, dice, c[0], c[1], c[2], ec[0], ec[1], ec[2], n, dice)
     }
-    const E1 = [1, 9, 9], E0 = [0, 9, 9], T0 = [0, 1, 9], T1 = [1, 1, 9], W0 = [9, 1, 9], W1 = [9, 0, 9]
+    const E1 = [1, 9, 9], E0 = [0, 9, 9], T0 = [0, 1, 9], T1 = [1, 1, 9], W0 = [9, 1, 9], W1 = [9, 0, 9], B1 = [1, 0, 9]
     for (const p of plates) p.parts = fragments(p, random).map(shape => {
       const m = shape.length; let ax = 0, ay = 0
       for (let k = 0; k < m; k++) { ax += shape[k][0]; ay += shape[k][1] }
@@ -52,9 +53,18 @@ function iceKit() {
         face(waist[k], waist[j], foot[j], W0, W0, W1, ox, oy, 0, n, p.dice)
         face(waist[k], foot[j], foot[k], W0, W1, W1, ox, oy, 0, n, p.dice)
       }
+      out = plain
+      for (let k = 0, step = m > 7 ? 2 : 1; k < m; k += step) {
+        const j = k + step < m ? k + step : 0, ox = top[k][0] + top[j][0], oy = top[k][1] + top[j][1]
+        face(crown, top[k], top[j], E1, E0, E0, 0, 0, 1, n, p.dice)
+        face(root, foot[k], foot[j], E1, E0, E0, 0, 0, -1, n, p.dice)
+        face(top[k], top[j], foot[j], T0, T0, B1, ox, oy, 0, n, p.dice)
+        face(top[k], foot[j], foot[k], T0, B1, B1, ox, oy, 0, n, p.dice)
+      }
+      out = full
       return { slot: n, x: ax, y: ay, rim, size: sz / m }
     })
-    return new Float32Array(out)
+    return [new Float32Array(full), new Float32Array(plain)]
   }
   // Splits the sheet into plates that fit together without gaps. Every plate belongs to the cell whose crystal breaks it out.
   function crackSheet(random, cell, left) {
@@ -115,7 +125,8 @@ function iceKit() {
         }
       }
     }
-    return { cells, flat: new Float32Array(flat), solid: cells.map(plates => solidPlates(plates, random)) }
+    const solid = cells.map(plates => solidPlates(plates, random))
+    return { cells, flat: new Float32Array(flat), solid: solid.map(s => s[0]), plain: solid.map(s => s[1]) }
   }
   return { crackSheet, fragments, solidPlates }
 }

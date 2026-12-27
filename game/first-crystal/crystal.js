@@ -287,7 +287,7 @@ const AX = AROUND.map(p => p[0]), AY = AROUND.map(p => p[1])
 const SCOS = new Float64Array(13), SSIN = new Float64Array(13)
 for (let s = 0; s < 13; s++) { const a = s ? (((s - 1) % 6) + 0.5) * (TAU / 6) : 0; SCOS[s] = Math.cos(a); SSIN[s] = Math.sin(a) }
 let fCap = 0, fArea, fVert, fNx, fNy, fNz, fOver
-// The finished mesh, big faces first so that a prefix of it (`few` vertices) will do from afar, and its pieces: middle, and reach outward, sideways and through.
+// The finished mesh, big faces first so that a prefix of it (`few` vertices) will do from afar, a shorter one (`least`) for splinters, and its pieces: middle, and reach outward, sideways and through.
 function finish(raw) {
   const n = raw.length / RAW, px = [], py = [], pn = []
   high_.fill(-9); low_.fill(9)
@@ -322,10 +322,10 @@ function finish(raw) {
   const order = new Int32Array(count); for (let i = 0; i < count; i++) order[i] = i
   order.sort((a, b) => fArea[b] - fArea[a])
   const mesh = new Float32Array(count * 3 * FLOATS), box = Array.from({ length: 13 }, () => ({ n: 0, c: [0, 0, 0], half: [0.02, 0.02, 0.02] }))
-  let few = 0, sum = 0, o = 0
+  let few = 0, least = 0, sum = 0, o = 0
   for (let m = 0; m < count; m++) {
     const fi = order[m], i = fVert[fi], nx = fNx[fi], ny = fNy[fi], nz = fNz[fi], over = fOver[fi]
-    if (sum < all * 0.86) few += 3; sum += fArea[fi]
+    if (sum < all * 0.86) few += 3; if (sum < all * 0.65) least += 3; sum += fArea[fi]
     for (let k = 0; k < 3; k++) {
       const q = (i + k) * RAW, slot = slots[raw[q + 6]], b = box[slot]
       mesh[o] = raw[q]; mesh[o + 1] = raw[q + 1]; mesh[o + 2] = raw[q + 2]
@@ -341,7 +341,7 @@ function finish(raw) {
     const h0 = Math.abs(x * c + y * s), h1 = Math.abs(y * c - x * s), h2 = Math.abs(mesh[i + 2] - b.c[2])
     if (h0 > b.half[0]) b.half[0] = h0; if (h1 > b.half[1]) b.half[1] = h1; if (h2 > b.half[2]) b.half[2] = h2
   }
-  return { mesh, few, pieces: box.map((b, slot) => ({ slot, ...b })).filter(b => b.n > 8) }
+  return { mesh, few, least, pieces: box.map((b, slot) => ({ slot, ...b })).filter(b => b.n > 8) }
 }
 function cutCrystal(design, random) { const s = sculptor(random); DESIGNS[design][1](s); return finish(s.out) }
 return { FLOATS, TAU, clamp, mix, smooth, unit, cross, minus, dot, turned, sculptor, finish, cutCrystal, DESIGNS }

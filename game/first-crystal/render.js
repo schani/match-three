@@ -303,7 +303,7 @@ void main(){
     deep = mix(deep, vec3(.62, .86, 1.) * fade * day, clamp(hurt + f.g * .16 + f.b * .4, 0., .9)); if (i == 1) deep += texture(uStain, vec2(q.x / ${WIDTH}., q.y / ${SHELF}.)).rgb * day; }
   deep *= mix(vec3(1.), sun, .45);
   // it mirrors the wall above it
-  vec3 r = reflect(-v, n), glass = sky(r, rough); if (r.z < -.02) { vec3 hit = vW + r * (vW.z / -r.z); glass = mix(glass, textureLod(uScene, onScreen(vec2(hit.x, max(hit.y, 0.))), rough * 6. + .012 * vW.z).rgb, smoothstep(-.02, -.12, r.z)); }
+  vec3 r = reflect(-v, n), glass = sky(r, rough); if (r.z < -.02) { vec3 hit = vW + r * (vW.z / -r.z); glass = mix(glass, textureLod(uScene, onScreen(vec2(hit.x, max(hit.y, 0.))), max(rough * 6. + .012 * vW.z, uFine > .5 ? 0. : 1.)).rgb, smoothstep(-.02, -.12, r.z)); }
   vec2 guv = gl_FragCoord.xy / vec2(textureSize(uScene, 0)) + vec2(n.x, -n.z) * .05; guv.y /= uCrop.x;
   vec4 twin = textureLod(uGlass, guv, rough * 5.);
   float dark = texture(uTouch, u).r; vec3 col = mix(deep, vec3(.84, .92, 1.) * day, snow) * (1. - .7 * dark) * mix(.72, 1., smoothstep(0., 60., vW.z));
@@ -312,6 +312,9 @@ void main(){
   float outA = .55 * smoothstep(190., 340., vW.z);
   ${split ? 'o = vec4(col, 1.); oA = vec4(outA, 0., 0., 0.);' : 'o = vec4(col, outA);'}
 }`
+// Only what stands on or behind the shelf matters, not how it looks
+const FLOOR_FS = `#version 300 es
+precision highp float; layout(location = 0) out vec4 o; layout(location = 1) out vec4 oA; void main(){ o = oA = vec4(0.); }`
 const copyFs = split => `#version 300 es
 precision highp float; in vec2 vS; ${UBO}uniform sampler2D uScene${split ? ', uAlpha' : ''}; uniform float uKeep;
 ${split ? 'layout(location = 0) out vec4 o; layout(location = 1) out vec4 oA;' : 'out vec4 o;'}
@@ -457,6 +460,7 @@ function makeRenderer(canvas, frost, random) {
   const sheetProgram = link(SHEET_VS, SHEET_FS, ['uCells'])
   const cover = link(SCREEN_VS, COVER_FS, ['uRing'])
   const shelf = link(SHELF_VS, SHELF_FS)
+  const floorOnly = link(SHELF_VS, FLOOR_FS)
   const copy = link(SCREEN_VS, COPY_FS, ['uKeep'])
   const decayProg = link(SCREEN_VS, DECAY_FS)
   const eye = link(SCREEN_VS, EYE_FS)
@@ -527,6 +531,8 @@ function makeRenderer(canvas, frost, random) {
     return t
   }
   const MIPS = gl.LINEAR_MIPMAP_LINEAR
+  // Every level of a chain is a pass of its own, many times a frame: none is made that no shader reads.
+  const deepest = (t, level) => { bind(SPARE, t); select(SPARE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAX_LEVEL, level); return t }
   // Sampler object for uBack (slot 4) so scene textures can be read as NEAREST + CLAMP_TO_EDGE
   const backSampler = gl.createSampler()
   gl.samplerParameteri(backSampler, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
@@ -609,6 +615,7 @@ function makeRenderer(canvas, frost, random) {
   const marks = map(512, 242, gl.LINEAR, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT)
   const stain = map(256, 121, gl.LINEAR, gl.RGBA16F, gl.RGBA, gl.HALF_FLOAT)
   const touch = map(512, 242, gl.LINEAR, gl.R8, gl.RED, gl.UNSIGNED_BYTE)
+  deepest(castMap.t, 4); deepest(glowMap.t, 5); deepest(glassMap.t, 5)
   const glassDepth = gl.createRenderbuffer(); bindFBO(glassMap.frame); gl.bindRenderbuffer(gl.RENDERBUFFER, glassDepth); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, glassMap.w, glassMap.h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, glassDepth)
   const relics = texture(SPARE, gl.CLAMP_TO_EDGE, MIPS); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4))
   const moves = texture(SPARE, gl.CLAMP_TO_EDGE, gl.NEAREST, gl.NEAREST); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, SLOTS * 3, ROWS)
@@ -634,6 +641,7 @@ function makeRenderer(canvas, frost, random) {
   const backDepthTex = texture(SPARE, gl.CLAMP_TO_EDGE, gl.NEAREST, gl.NEAREST)
   const sheetTexture = texture(SPARE, gl.CLAMP_TO_EDGE, MIPS)
   const sheetTip = texture(SPARE, gl.CLAMP_TO_EDGE, gl.LINEAR, gl.LINEAR)
+  deepest(scenes[0], 6); deepest(scenes[1], 6); deepest(sheetTexture, 4); if (useR11F) { deepest(wallAlpha, 4); deepest(dofAlpha, 3) } else deepest(scenes[2], 4)
   const sceneFrames = scenes.map(() => gl.createFramebuffer())
   const wallAlphaFrame = useR11F ? gl.createFramebuffer() : null
   const dofAlphaFrame = useR11F ? gl.createFramebuffer() : null
@@ -645,6 +653,8 @@ function makeRenderer(canvas, frost, random) {
   let height = 1560, scale = 1, before = 0, wide = 4
   let sheetPy0 = -1, sheetPy1 = -1, sheetW = 1, sheetH = 1, wallPy0 = -1, wallPy1 = -1, wallH = 1
   let wallValid = false, glowValid = false, sheetValid = false, castClean = false, glassClean = false, touchEmpty = true, marksLive = 0, stainLive = 0
+  // fine 2: everything. 1: the lean way for phones, with one layer less: broken ice bends only what it is seen against, as if it were thin,
+  // splinters cast no shadow, nothing is out of focus, and what changes slowly is repainted less often.
   const api = { fine: 2, painted: 0 }
 
   // Finishes every program, so that none holds up the game when it is first needed
@@ -706,7 +716,7 @@ function makeRenderer(canvas, frost, random) {
   }
   let packBuf = new ArrayBuffer(32768 * CRYSTAL_STRIDE), packI16 = new Int16Array(packBuf), packU8 = new Uint8Array(packBuf)
   const ensurePack = bytes => { if (bytes > packBuf.byteLength) { packBuf = new ArrayBuffer(bytes); packI16 = new Int16Array(packBuf); packU8 = new Uint8Array(packBuf) } }
-  api.load = ({ mesh: data, few, pieces }) => {
+  api.load = ({ mesh: data, few, least = few, pieces }) => {
     const count = data.length / FLOATS, bytes = count * CRYSTAL_STRIDE; ensurePack(bytes)
     let pnx = 9, pny = 9, pnz = 9, pdice = -1, pfacet = 0
     for (let i = 0, o = 0, b = 0; i < count; i++, o += FLOATS, b += CRYSTAL_STRIDE) {
@@ -732,7 +742,7 @@ function makeRenderer(canvas, frost, random) {
     const { first, cap } = allocVerts(count)
     gl.bindBuffer(gl.ARRAY_BUFFER, crystalVBO); gl.bufferSubData(gl.ARRAY_BUFFER, first * CRYSTAL_STRIDE, packU8, 0, bytes)
     const middles = new Float32Array(39); pieces.forEach(p => middles.set(p.c, p.slot * 3))
-    return { first, cap, count, few, pieces, middles }
+    return { first, cap, count, few, least, pieces, middles }
   }
   api.free = m => {
     let first = m.first, cap = m.cap
@@ -787,15 +797,15 @@ function makeRenderer(canvas, frost, random) {
   const blockBuffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, blockBuffer); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(block), gl.STATIC_DRAW)
   const splinters = Array.from({ length: ICE.length + 1 }, () => { const array = gl.createVertexArray(), buffer = gl.createBuffer(); bindVAO(array); gl.bindBuffer(gl.ARRAY_BUFFER, blockBuffer); layout(6, [[0, 3], [1, 3]]); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, SHARDS * SPLINTER * 4, gl.DYNAMIC_DRAW); layout(SPLINTER, [[4, 4, 1], [5, 4, 1], [6, 4, 1], [7, 4, 1]]); return { array, buffer, count: 0 } })
 
-  // The sheet: `flat` for the map, all 49 `solid` cells packed to 12 bytes/vertex in one shared VBO + VAO
+  // The sheet: `flat` for the map, all 49 `solid` cells, then their `plain` twins, packed to 12 bytes/vertex in one shared VBO + VAO
   let flatIce, solidArray, solidSlices
   api.freeze = sheet => {
     const array = gl.createVertexArray(); bindVAO(array); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, sheet.flat, gl.STATIC_DRAW); layout(FLAT_FLOATS, [[0, 4], [1, 3]])
     flatIce = { array, count: sheet.flat.length / FLAT_FLOATS }
-    let total = 0; for (const d of sheet.solid) total += d.length / PLATE_FLOATS
+    const all = [...sheet.solid, ...sheet.plain]; let total = 0; for (const d of all) total += d.length / PLATE_FLOATS
     const buf = new ArrayBuffer(total * 12), i16 = new Int16Array(buf), u8 = new Uint8Array(buf), u16 = new Uint16Array(buf)
     solidSlices = []; let cursor = 0
-    for (const d of sheet.solid) {
+    for (const d of all) {
       const count = d.length / PLATE_FLOATS; solidSlices.push({ first: cursor, count })
       for (let i = 0, o = 0; i < count; i++, o += PLATE_FLOATS, cursor++) {
         const b = cursor * 12, k16 = b >> 1
@@ -880,12 +890,13 @@ function makeRenderer(canvas, frost, random) {
     gl.readBuffer(gl.COLOR_ATTACHMENT0)
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, sceneFrames[isWall ? 1 : to])
     gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST)
-    if (useR11F) {
+    if (useR11F && (isWall || api.fine > 1)) {
       gl.readBuffer(gl.COLOR_ATTACHMENT1)
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, isWall ? wallAlphaFrame : dofAlphaFrame)
       gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST)
     }
-    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, INV_LAYER_ALL)
+    // Without the flush, Apple's chips under Linux lose whole tiles when there are many triangles.
+    gl.flush(); gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, INV_LAYER_ALL)
     if (isWall) {
       if (boundTex[3] === scenes[2]) bind(3, null)
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, sceneFrames[1])
@@ -1033,7 +1044,7 @@ function makeRenderer(canvas, frost, random) {
         const r = broken[i]; if (r.cell == null) continue
         if (front && r.thick !== lastThick) { PLATE_OPT[14] = lastThick = r.thick; gl.uniform4fv(prog.uOpt, PLATE_OPT) }
         gl.uniform3f(prog.uFly, r.row, r.thick, flip)
-        const s = solidSlices[r.cell]; gl.drawArrays(gl.TRIANGLES, s.first, s.count)
+        const s = solidSlices[fine ? r.cell : r.cell + CELLS]; gl.drawArrays(gl.TRIANGLES, s.first, s.count)
       }
     }
     if (hasChunk) {
@@ -1053,10 +1064,10 @@ function makeRenderer(canvas, frost, random) {
           gl.uniform4fv(prog.uOpt, optBuf)
         } else if (cast && k !== lastKind) { lastKind = k; gl.uniform3fv(prog.uInk, ICE_PASS_F[k]) }
         else if (mirror && k !== lastKind) { lastKind = k; gl.uniform3fv(prog.uBody, ICE_BODY_F[k]) }
-        gl.drawArrays(gl.TRIANGLES, m.first, front && fine ? m.count : m.few)
+        gl.drawArrays(gl.TRIANGLES, m.first, !fine ? m.least : front ? m.count : m.few)
       }
     }
-    if (!hasShards) return
+    if (!hasShards || (cast && !fine)) return
     const prog = shard[which]; useProg(prog); gl.uniform3f(prog.uFly, 0, 12, flip)
     if (front) setMat(prog, 0.05, 0, 0.12, 0.75, 1.3 * scale, 0.14, 0.2)
     for (let i = 0; i < splinters.length; i++) {
@@ -1086,7 +1097,7 @@ function makeRenderer(canvas, frost, random) {
         xBuf[4] = t[3]; xBuf[5] = t[4]; xBuf[6] = t[5]; xBuf[7] = q.y
         xBuf[8] = t[6]; xBuf[9] = t[7]; xBuf[10] = t[8]; xBuf[11] = q.size
         xBuf[12] = ink[0]; xBuf[13] = ink[1]; xBuf[14] = ink[2]; xBuf[15] = thrown
-        gl.uniform4fv(glow.uX, xBuf); gl.drawArrays(gl.TRIANGLES, m.first, m.few)
+        gl.uniform4fv(glow.uX, xBuf); gl.drawArrays(gl.TRIANGLES, m.first, api.fine > 1 ? m.few : m.least)
       }
     }
     setBlendEq(gl.FUNC_ADD); setBlend(false); softenTex(glowMap.t, 12); viewport(canvas.width, canvas.height)
@@ -1141,7 +1152,7 @@ function makeRenderer(canvas, frost, random) {
 
   // Zero-allocation dirty keys for wall, glow, and sheet
   const wallKey = new Int32Array(512), glowKey = new Int32Array(512), prevCells = new Float32Array(CELLS * 4)
-  let wallKeyLen = -1, glowKeyLen = -1, prevCell = -1, prevLeft = -1, prevTop = -1
+  let glowLate = false, glowAge = 0, slowLate = false, wallAge = 0, wallKeyLen = -1, glowKeyLen = -1, prevCell = -1, prevLeft = -1, prevTop = -1
 
   // cells: ice, cracks, and where the cracks start (x, y), for each cell. under, over: pieces {mesh, kind, x, y, z, size, turn, glow, alpha, id}
   // broken: {row, cell, thick} or {row, crystal, unit}, with `table` saying where the parts are. groves: {grove, x, y, scale, turn, clock, reach, sink, alpha}
@@ -1211,25 +1222,31 @@ function makeRenderer(canvas, frost, random) {
     viewport(canvas.width, canvas.height)
 
     // ---- the wall: deep ice and the crystals in it. Repainted only when something in it changes; glow map repainted only when crystal poses change.
-    let wk = 0, gk = 0, wallDirty = !wallValid, glowDirty = !glowValid
+    const lean = api.fine < 2
+    let wk = 0, gk = 0, wallDirty = !wallValid, glowDirty = !glowValid || glowLate, slowDirty = slowLate
     const putW = v => { if (wallKey[wk] !== v) { wallKey[wk] = v; wallDirty = true } wk++ }
+    const putS = v => { if (wallKey[wk] !== v) { wallKey[wk] = v; slowDirty = true } wk++ }
     const putG = v => { if (glowKey[gk] !== v) { glowKey[gk] = v; glowDirty = true } gk++ }
     const topI = top * 16 | 0
-    putW(topI); putW(dawn * 48 | 0)
-    putW(ambient[0] * 40 | 0); putW(ambient[1] * 40 | 0); putW(ambient[2] * 40 | 0)
-    putW(sun[0] * 40 | 0); putW(sun[1] * 40 | 0); putW(sun[2] * 40 | 0)
+    putW(topI); putS(dawn * 48 | 0)
+    putS(ambient[0] * 40 | 0); putS(ambient[1] * 40 | 0); putS(ambient[2] * 40 | 0)
+    putS(sun[0] * 40 | 0); putS(sun[1] * 40 | 0); putS(sun[2] * 40 | 0)
     putG(topI)
     for (let i = 0; i < under.length; i++) {
       const q = under[i], idI = q.id * 1024 | 0, xI = q.x * 8 | 0, yI = q.y * 8 | 0, t1 = q.turn[1] * 200 | 0, t5 = q.turn[5] * 200 | 0
-      putW(idI); putW(q.kind); putW(xI); putW(yI); putW(q.glow * 50 | 0); putW(q.alpha * 30 | 0); putW(q.bright * 24 | 0); putW((q.dye ?? 1) * 20 | 0); putW(t1); putW(t5)
+      putW(idI); putW(q.kind); putW(xI); putW(yI); putW(q.glow * 50 | 0); putW(q.alpha * 30 | 0); putS(q.bright * 24 | 0); putW((q.dye ?? 1) * 20 | 0); putW(t1); putW(t5)
       putG(idI); putG(q.kind); putG(q.x * 2 | 0); putG(q.y * 2 | 0); putG(q.size * 64 | 0); putG(q.turn[1] * 60 | 0); putG(q.turn[5] * 60 | 0)
     }
     if (wk !== wallKeyLen) { wallKeyLen = wk; wallDirty = true }
     if (gk !== glowKeyLen) { glowKeyLen = gk; glowDirty = true }
+    glowAge++; wallAge++
+    if (glowDirty && (!lean || !glowValid || glowAge > 3)) wallDirty = true
+    if (slowDirty && (!lean || wallAge > 7)) wallDirty = true
+    glowLate = glowDirty; slowLate = slowDirty
 
     if (wallDirty) {
-      wallValid = true; api.painted++
-      if (glowDirty) { glowValid = true; paintGlow(under) }
+      wallValid = true; api.painted++; slowLate = false; wallAge = 0
+      if (glowDirty && (!lean || !glowValid || glowAge > 3)) { glowValid = true; glowLate = false; glowAge = 0; paintGlow(under) }
       if (boundTex[3] === scenes[0]) bind(3, null)
       if (boundTex[4] === scenes[0]) bind(4, null)
       bind(13, relics); bindFBO(sceneFrames[0]); gl.invalidateFramebuffer(gl.FRAMEBUFFER, INV_C0); useProg(deepProgram); fill(); softenTex(scenes[0], 3)
@@ -1244,10 +1261,15 @@ function makeRenderer(canvas, frost, random) {
     for (let i = rStart, j = 0; i < rings.length; i++, j += 4) { const r = rings[i]; ringData[j] = r.x; ringData[j + 1] = r.y; ringData[j + 2] = r.radius; ringData[j + 3] = r.light }
     see(2); bind(6, sheetTexture); bind(8, sheetTip); if (useR11F) bind(13, wallAlpha)
     if (boundTex[4] === scenes[0]) bind(4, null)
-    bindFBO(sceneFrames[0]); gl.invalidateFramebuffer(gl.FRAMEBUFFER, INV_C0); useProg(cover); gl.uniform4fv(cover.uRing, ringData); fill(); softenTex(scenes[0], 3)
+    bindFBO(sceneFrames[0]); gl.invalidateFramebuffer(gl.FRAMEBUFFER, INV_C0); useProg(cover); gl.uniform4fv(cover.uRing, ringData); fill()
+    bind(8, marks.t); bind(9, stain.t); bind(10, touch.t); bind(14, glassMap.t)
+    // the shelf lies in the same picture at once, mirroring the last one
+    if (lean) { see(1); useProg(shelf); fill() }
+    softenTex(scenes[0], 3)
 
     // ---- the shelf, the great crystal, and crystals on the move
-    bind(8, marks.t); bind(9, stain.t); bind(10, touch.t); bind(14, glassMap.t)
+    const anyBroken = broken.length > 0 || hasShards
+    const standOnShelf = () => { gl.colorMask(false, false, false, false); useProg(floorOnly); fill(); gl.colorMask(true, true, true, true) }
     const dusty = () => {
       if (!dots.length && !beams.length) return
       setBlend(true); setBlendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
@@ -1258,21 +1280,21 @@ function makeRenderer(canvas, frost, random) {
     }
     beginLayer(0, 1,
       () => { drawGroves(groves, 'back'); drawPieces(over, 'back') },
-      () => { useProg(shelf); fill() },
-      () => { drawGroves(groves, 'front'); drawPieces(over, 'front') }
+      lean ? standOnShelf : () => { useProg(shelf); fill() },
+      () => { drawGroves(groves, 'front'); drawPieces(over, 'front'); if (lean && anyBroken) drawBroken(broken, 'front', hasShards) }
     )
     let end = 1
-    if (!broken.length && !hasShards) { dusty(); resolveLayer(1) }
+    if (lean || !anyBroken) { dusty(); resolveLayer(1) }
     else { // ---- broken ice
       resolveLayer(1); softenTex(scenes[1], 3); end = 0
       beginLayer(1, 0,
         () => drawBroken(broken, 'back', hasShards),
-        () => { gl.colorMask(false, false, false, false); useProg(shelf); fill(); gl.colorMask(true, true, true, true) },
+        standOnShelf,
         () => drawBroken(broken, 'front', hasShards)
       )
       dusty(); resolveLayer(0)
     }
-    softenTex(scenes[end], 3); if (useR11F) softenTex(dofAlpha, 13)
+    softenTex(scenes[end], 3); if (useR11F && !lean) softenTex(dofAlpha, 13)
     bindFBO(null); useProg(eye); fill()
   }
   return api

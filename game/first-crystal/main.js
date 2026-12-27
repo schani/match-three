@@ -21,7 +21,7 @@ const later = (delay, run) => tasks.push({ at: time + delay, run })
 const PLAYED = 10, STOCK = 2, latest = [], shelf = DESIGNS.map(() => []), ordered = DESIGNS.map(() => 0)
 let cutter, cuts = 1
 const HARD = [4, 9, 6, 7, 5, 8, 0, 1, 2, 3]
-const workerBlob = () => URL.createObjectURL(new Blob([`const { cutCrystal } = (${crystalKit})(), { crackSheet } = (${iceKit})(), makeRandom = ${makeRandom}, day = ${(Math.random() * 1e6) | 0}; onmessage = ({ data }) => { if (data[0] < 0) { const s = crackSheet(makeRandom(data[1]), data[2], data[3]); postMessage([-1, s], [s.flat.buffer, ...s.solid.map(a => a.buffer)]) } else { const cut = cutCrystal(data[0], makeRandom(day + data[1] * 7919)); postMessage([data[0], cut], [cut.mesh.buffer]) } }`], { type: 'text/javascript' }))
+const workerBlob = () => URL.createObjectURL(new Blob([`const { cutCrystal } = (${crystalKit})(), { crackSheet } = (${iceKit})(), makeRandom = ${makeRandom}, day = ${(Math.random() * 1e6) | 0}; onmessage = ({ data }) => { if (data[0] < 0) { const s = crackSheet(makeRandom(data[1]), data[2], data[3]); postMessage([-1, s], [s.flat.buffer, ...s.solid.map(a => a.buffer), ...s.plain.map(a => a.buffer)]) } else { const cut = cutCrystal(data[0], makeRandom(day + data[1] * 7919)); postMessage([data[0], cut], [cut.mesh.buffer]) } }`], { type: 'text/javascript' }))
 function restock(design) { while (cutter && shelf[design].length + ordered[design] < STOCK) { ordered[design]++; cutter.postMessage([design, cuts++]) } }
 function openShop(reuse) {
   if (!RECORD) try { const url = reuse ? null : workerBlob(); cutter = reuse || new Worker(url); let got = !url; cutter.onmessage = ({ data: [design, cut] }) => { if (!got) { got = true; URL.revokeObjectURL(url) } if (design < 0) return; if (ordered[design] > 0) ordered[design]--; if (shelf[design].length < STOCK) shelf[design].push(cut) }; cutter.onerror = () => { if (url) URL.revokeObjectURL(url); cutter = null } } catch { cutter = null }
@@ -642,10 +642,17 @@ const cellAt = e => { const r = hud.getBoundingClientRect(), x = ((e.clientX - r
 let wish = null
 const crystalAt = p => { let best = CELL * 0.62, found = null; looks.forEach((l, i) => { const d = Math.hypot(X(i) + l.x - p.x, Y(i) + l.y + (l.y_ ?? 0) - p.y); if (!l.dying && d < best) { best = d; found = l } }); return found }
 function ask(l, dx, dy) { const i = looks.indexOf(l), across = Math.abs(dx) > Math.abs(dy), step = across ? Math.sign(dx) : N * Math.sign(dy); if (i < 0 || !beside[i].includes(i + step)) return; if (!trySwap(i, i + step) && (blocked() || !(free(i) && free(i + step)))) wish = { l, step, until: time + 1.3 } }
-function wake() { if (RECORD) return; if (audio && audio.state !== 'running') audio.resume() }
+// Phones let sound start only when a finger is lifted, not when it comes down. They also stop it whenever something else needs the speaker.
+let asleep = false
+const wake = () => { if (audio && audio.state !== 'running') audio.resume().catch(() => {}) }
+if (!RECORD) {
+  for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => { asleep = !!audio && audio.state !== 'running' }, true)
+  for (const type of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(type, wake, true)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) audio?.suspend(); else wake() })
+}
 // A finger's weight starts the first cracks; dragging drives them on
 function press(i) { if (ices[i].ice < 0.05) return; crack(i, 0.5, 0, 0, 0.09, 0.4); say('press', { x: colOf(i), ice: ices[i].ice }) }
-hud.onpointerdown = e => { wake(); if (AUTO) return; const p = cellAt(e); if (p.i < 0 || !free(p.i)) { const l = crystalAt(p); if (l) { hud.setPointerCapture(e.pointerId); touch = { early: l, x: p.x, y: p.y } } return } hud.setPointerCapture(e.pointerId); if (touch?.picked && beside[touch.i].includes(p.i)) { trySwap(touch.i, p.i); touch = null; return } touch = { i: p.i, crystal: looks[p.i], x: p.x, y: p.y, at: time }; press(p.i) }
+hud.onpointerdown = e => { if (AUTO) return; const p = cellAt(e); if (p.i < 0 || !free(p.i)) { const l = crystalAt(p); if (l) { hud.setPointerCapture(e.pointerId); touch = { early: l, x: p.x, y: p.y } } return } hud.setPointerCapture(e.pointerId); if (touch?.picked && beside[touch.i].includes(p.i)) { trySwap(touch.i, p.i); touch = null; return } touch = { i: p.i, crystal: looks[p.i], x: p.x, y: p.y, at: time }; press(p.i) }
 hud.onpointermove = e => {
   if (!touch || touch.picked) return
   if (touch.early) { const p = cellAt(e), dx = p.x - touch.x, dy = p.y - touch.y; if (Math.max(Math.abs(dx), Math.abs(dy)) > CELL * 0.32) { ask(touch.early, dx, dy); touch = null } return }
@@ -662,8 +669,28 @@ hud.onpointerup = () => { if (!touch) return; if (touch.early) touch = null; els
 hud.onpointercancel = () => { touch = null }
 
 // ---- start
-let music, sharpness = 1, slow = 0, spent = 0, frames = 0, tried = 0
-function fit() { const r = hud.getBoundingClientRect(), d = RECORD ? +(query.get('scale') ?? 1) : Math.min(devicePixelRatio, 2.5) * sharpness, w = Math.round(r.width * d), h = Math.round(r.height * d); hud.width = w; hud.height = h; height = view.resize(w, h); upper = clamp(height * 0.305, 330, height - CELL * N - 150); const foot = upper + CELL * N; ledge = foot + clamp((height - foot) * 0.3, 40, 130); rubble.floor = ledge - upper }
+// A phone starts out lean, with about a million pixels; it has more of them than its graphics chip can fill 60 times a second.
+const PHONE = matchMedia('(pointer: coarse)').matches, PIXELS = 0.95e6
+let music, sharpness = 1
+function fit() {
+  const r = hud.getBoundingClientRect(), full = RECORD ? +(query.get('scale') ?? 1) : Math.min(devicePixelRatio, 2.5), d = RECORD ? full : (PHONE ? Math.min(full, Math.sqrt(PIXELS / (r.width * r.height))) : full) * sharpness
+  const w = Math.round(r.width * full), h = Math.round(r.height * full); if (hud.width !== w || hud.height !== h) { hud.width = w; hud.height = h }
+  height = view.resize(Math.round(r.width * d), Math.round(r.height * d)); upper = clamp(height * 0.305, 330, height - CELL * N - 150); const foot = upper + CELL * N; ledge = foot + clamp((height - foot) * 0.3, 40, 130); rubble.floor = ledge - upper
+}
+// Too slow: first the lean way, then fewer pixels. If the fewest make no difference, something else sets the pace (a battery saver, say), and it goes back.
+const LEAST = 0.55, SLOW = 21.5, gaps = []
+let first = 0, settled = false
+function govern(gap) {
+  if (settled) return
+  gaps.push(gap); if (gaps.length < 12 || (gaps.length < 40 && gaps.reduce((a, b) => a + b) < 400)) return
+  const usual = gaps.sort((a, b) => a - b)[gaps.length >> 1]; gaps.length = 0
+  if (usual < SLOW) return
+  first ||= usual
+  if (view.fine > 1) view.fine = 1
+  else if (sharpness > LEAST) sharpness = Math.max(LEAST, sharpness * clamp(Math.sqrt(16 / usual), 0.7, 0.88))
+  else { settled = true; if (usual < first * 0.9) return; sharpness = 1; if (!PHONE) view.fine = 2 }
+  fit()
+}
 const pause = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0) })
 async function begin() {
   const loaded = performance.now()
@@ -676,9 +703,10 @@ async function begin() {
   if (!RECORD) await pause()
   cores = cutCores().map(view.load); readySpecials()
   flake = makeFlake(view, makeRandom(RECORD ? 3 : (Math.random() * 1e9) | 0)); flake.start(RECORD ? 165 : 105)
-  sheet = (work.sheet && await work.sheet) || crackSheet(makeRandom(21), CELL, LEFT); view.freeze(sheet); sheet.flat = sheet.solid = null
+  sheet = (work.sheet && await work.sheet) || crackSheet(makeRandom(21), CELL, LEFT); view.freeze(sheet); sheet.flat = sheet.solid = sheet.plain = null
   rubble = makeRubble(sheet, decor, 4300, RUBBLE)
   music = makeMusic(makeRandom(8), say); const rel = drawRelics(decor); view.bury(rel); rel.width = rel.height = 0
+  if (PHONE && !RECORD) view.fine = 1
   fit(); addEventListener('resize', fit)
   if (work.crystals) await work.crystals
   // it begins frozen in
@@ -694,14 +722,17 @@ async function begin() {
   openShop(work.finish())
   setTimeout(() => { audio = new AudioContext(); sound = makeSound(audio, makeRandom(3)); sound.bed(audio.currentTime); sound.mute(muted) }, 60)
   let last = performance.now()
-  const loop = now => { const dt = Math.min(0.05, (now - last) / 1000); last = now; slow = mix(slow, dt > 0.0215 ? 1 : 0, 0.03); if (slow > 0 && slow < 0.1) spent = frames = 0; spent += dt; frames++
-    // Too slow: draw fewer pixels. If that doesn't help, something else sets the pace (a battery saver, say), and it goes back to sharp.
-    if (slow > 0.7 && sharpness > 0.45) { const pace = spent / frames; if (tried && pace > tried * 0.93 && sharpness < 0.7) sharpness = 1, view.fine = 2, slow = -Infinity; else { if (view.fine > 1) view.fine = 1; else sharpness *= 0.8; tried ||= pace; slow = -0.6 } spent = frames = 0; fit() }
-    advance(dt); picture(); requestAnimationFrame(loop) }
+  const loop = now => {
+    const gap = now - last; last = now; if (gap < 400) govern(gap)
+    // however slow it is drawn, it is played at full speed
+    const steps = gap > 40 ? 2 : 1, dt = Math.min(0.05, gap / 1000 / steps); for (let i = 0; i < steps; i++) advance(dt)
+    picture(); requestAnimationFrame(loop)
+  }
   requestAnimationFrame(loop)
 }
 // ?perf: how fast it runs here
 const ticks = []
-function speed(now) { ticks.push(now); while (ticks[0] < now - 2000) ticks.shift(); let box = document.getElementById('speed'); if (!box) { box = document.body.appendChild(document.createElement('div')); box.id = 'speed'; box.style.cssText = 'position:fixed;top:max(8px,env(safe-area-inset-top));left:8px;font:14px/1.3 monospace;color:#fff;background:#0008;padding:4px 8px;white-space:pre;pointer-events:none' } if (ticks.length % 20) return; const gaps = ticks.slice(1).map((t, i) => t - ticks[i]).sort((a, b) => a - b); box.textContent = `${Math.round(((ticks.length - 1) * 1000) / (now - ticks[0]))} fps, worst ${Math.round(gaps[gaps.length - 1])} ms\n${canvas.width} x ${canvas.height}, detail ${view.fine}, pieces ${rubble.bodies.length}` }
-document.getElementById('sound').onclick = e => { wake(); muted = !muted; sound?.mute(muted); e.currentTarget.classList.toggle('off', muted) }
+function speed(now) { ticks.push(now); while (ticks[0] < now - 2000) ticks.shift(); let box = document.getElementById('speed'); if (!box) { box = document.body.appendChild(document.createElement('div')); box.id = 'speed'; box.style.cssText = 'position:fixed;top:max(8px,env(safe-area-inset-top));left:8px;font:14px/1.3 monospace;color:#fff;background:#0008;padding:4px 8px;white-space:pre;pointer-events:none' } if (ticks.length % 20) return; const gaps = ticks.slice(1).map((t, i) => t - ticks[i]).sort((a, b) => a - b); box.textContent = `${Math.round(((ticks.length - 1) * 1000) / (now - ticks[0]))} fps, worst ${Math.round(gaps[gaps.length - 1])} ms\n${canvas.width} x ${canvas.height}, detail ${view.fine}, pieces ${rubble.bodies.length}, sound ${audio?.state}` }
+// Whoever reaches for the button because there is no sound yet wants it on
+document.getElementById('sound').onclick = e => { if (asleep && !muted) { asleep = false; return } muted = !muted; sound?.mute(muted); e.currentTarget.classList.toggle('off', muted) }
 begin().catch(e => { document.getElementById('wait').textContent = e.message })
