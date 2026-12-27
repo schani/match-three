@@ -94,7 +94,7 @@ try {
       }
     }
   })
-  await page.goto(new URL('../dist/index.html', import.meta.url).href)
+  await page.goto(new URL('../dist/spillway.html', import.meta.url).href)
   await page.waitForSelector('#game:not(.loading)')
   await page.keyboard.press('d')
   async function check(hz, seconds) {

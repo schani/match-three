@@ -97,7 +97,7 @@ try {
     },
     { state, safari },
   )
-  await page.goto(process.argv[2] || new URL('../dist/index.html', import.meta.url).href)
+  await page.goto(process.argv[2] || new URL('../dist/spillway.html', import.meta.url).href)
   await page.waitForSelector('#game:not(.loading)')
   await page.getByText('Resume', { exact: true }).tap()
   await page.keyboard.press('d')

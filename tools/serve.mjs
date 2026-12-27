@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
 const port = Number(process.env.PORT || 4173)
 const lan = process.argv.includes('--lan')
@@ -20,26 +20,19 @@ const types = {
   js: 'text/javascript',
   png: 'image/png',
   jpg: 'image/jpeg',
+  avif: 'image/avif',
+  mp3: 'audio/mpeg',
 }
-const pages = new Map([
-  ...['manifest.webmanifest', 'sw.js', 'icons/180.png', 'icons/192.png', 'icons/512.png'].map((name) => [
-    '/' + name,
-    name,
-  ]),
-  ['/', 'index.html'],
-  ['/index.html', 'index.html'],
-  ['/first-crystal.html', 'first-crystal.html'],
-  ['/fault-line.jpg', 'fault-line.jpg'],
-])
+const dist = new URL('../dist/', import.meta.url)
 const server = createServer((req, res) => {
-  const page = pages.get(req.url.split('?')[0])
-  if (!page) {
+  const page = req.url.split('?')[0].slice(1) || 'index.html'
+  if (!readdirSync(dist, { recursive: true }).includes(page) || !types[page.split('.').pop()]) {
     res.writeHead(404)
     res.end()
     return
   }
   res.writeHead(200, { 'Content-Type': types[page.split('.').pop()], 'Cache-Control': 'no-store' })
-  res.end(readFileSync(new URL('../dist/' + page, import.meta.url)))
+  res.end(readFileSync(new URL(page, dist)))
 })
 server.listen(port, host, async () => {
   const address = 'http://' + host + ':' + server.address().port + '/'

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <title>Squish</title>
+    <meta name="claude:search" content="A match-three puzzle game with soft, gummy pieces that jostle, melt together and burst. Drag a piece onto its neighbor to match three. Five switchable styles: backlit gummies, microscope cells, liquid metal, cartoon faces and contour maps." />
+    <link rel="stylesheet" href="squish.css" />
+  </head>
+  <body>
+    <canvas id="stage" tabindex="0" aria-label="Puzzle. Drag a piece onto its neighbor to match three."></canvas>
+    <div id="hud">
+      <output id="chain"></output>
+      <output id="score"></output>
+    </div>
+    <footer>
+      <h1 id="name"></h1>
+      <div id="skins" role="radiogroup" aria-label="Style"></div>
+      <div id="bar">
+        <button id="sound" aria-label="Sound" aria-pressed="true">
+          <svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor" /><path class="on" d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" /><path class="off" d="m15.5 9.5 5 5m0-5-5 5" /></svg>
+        </button>
+        <div id="melt" role="radiogroup" aria-label="Melt at">
+          <span>Melt at</span>
+          <button role="radio" data-n="2">2</button>
+          <button role="radio" data-n="3">3</button>
+        </div>
+        <button id="tune" aria-label="Tune" aria-expanded="false">
+          <svg viewBox="0 0 24 24"><path d="M4 7h9m5 0h2M4 17h2m5 0h9" /><circle cx="15.5" cy="7" r="2.4" /><circle cx="8.5" cy="17" r="2.4" /></svg>
+        </button>
+      </div>
+    </footer>
+    <form id="panel" hidden></form>
+    <script type="module" src="main.mjs"></script>
+  </body>
+</html>

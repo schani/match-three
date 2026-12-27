@@ -1,6 +1,6 @@
 # Fault Line social card
 
-The built-in image generator used the [gameplay screenshot](spillway-gameplay.jpg) and [app icon](../game/icons/512.png) to create the [artwork](fault-line-card.png).
+The built-in image generator used the [gameplay screenshot](spillway-gameplay.jpg) and [app icon](icons/channel.png) to create the [artwork](fault-line-card.png).
 
 ## Prompt
 

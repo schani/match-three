@@ -1,14 +1,14 @@
 {
-  "name": "Fault Line",
-  "short_name": "Fault Line",
-  "description": "Match stone, trigger cascades and hold back the flood.",
+  "name": "%APP%",
+  "short_name": "%APP%",
+  "description": "Three match-three games in one: pay the rent in a house of gummy tenants, hold back a flood, and break ice in the snow.",
   "id": "./",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#05080b",
-  "theme_color": "#05080b",
+  "background_color": "#2b1b45",
+  "theme_color": "#2b1b45",
   "icons": [
     { "src": "icons/192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/512.png", "sizes": "512x512", "type": "image/png" }

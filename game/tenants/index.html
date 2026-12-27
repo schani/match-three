@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <title>%APP%</title>
+    <meta name="theme-color" content="#2b1b45" />
+    <link rel="canonical" href="https://schani.github.io/match-three/" />
+    <meta name="description" content="Three match-three games in one: pay the rent in a house of gummy tenants, hold back a flood, and break ice in the snow." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="%APP%" />
+    <meta name="twitter:description" content="Three match-three games in one: pay the rent in a house of gummy tenants, hold back a flood, and break ice in the snow." />
+    <meta name="twitter:image" content="https://schani.github.io/match-three/card.jpg" />
+    <meta name="twitter:image:alt" content="Black stone with a red ring, blue ice with a snow crystal and a laughing pink cartoon heart whirl around one point." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://schani.github.io/match-three/" />
+    <meta property="og:title" content="%APP%" />
+    <meta property="og:description" content="Three match-three games in one: pay the rent in a house of gummy tenants, hold back a flood, and break ice in the snow." />
+    <meta property="og:image" content="https://schani.github.io/match-three/card.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="600" />
+    <meta property="og:image:alt" content="Black stone with a red ring, blue ice with a snow crystal and a laughing pink cartoon heart whirl around one point." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="%APP%" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/180.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/192.png" />
+    <link rel="stylesheet" href="tenants.css" />
+  </head>
+  <body>
+    <canvas id="stage" tabindex="0" aria-label="Puzzle. Drag a tenant onto its neighbor to match three. Tap a guest to set it off."></canvas>
+    <button class="round" id="more" aria-label="Pause" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14" /></svg></button>
+    <section id="sheet" role="dialog" aria-labelledby="heading" hidden>
+      <small>%APP%</small>
+      <h1 id="heading"></h1>
+      <p id="stats"></p>
+      <button id="go"></button>
+      <h2>Levels</h2>
+      <div id="levels">
+        <button aria-current="true"><img src="levels/tenants.webp" alt="" /><b>The Tenants</b></button>
+        <button data-level="spillway"><img src="levels/spillway.webp" alt="" /><b>The Spillway</b></button>
+        <button data-level="first-crystal"><img src="levels/first-crystal.webp" alt="" /><b>First Crystal</b></button>
+      </div>
+      <div id="rest">
+        <button id="again">Start over</button>
+        <button id="sound">Sound <b></b></button>
+        <button id="effects">Effects <b></b></button>
+        <button id="extras">Guests, sounds, physics <b>›</b></button>
+      </div>
+    </section>
+    <section id="drawer" hidden>
+      <header>
+        <div id="tabs" role="tablist">
+          <button role="tab" data-tab="guests">Guests</button>
+          <button role="tab" data-tab="sounds">Sounds</button>
+          <button role="tab" data-tab="faces">Faces</button>
+          <button role="tab" data-tab="feel">Feel</button>
+        </div>
+        <button class="round" id="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></svg></button>
+      </header>
+      <div id="guests"></div>
+      <div id="sounds">
+        <h2>Pack</h2>
+        <div class="chips" id="packs"></div>
+        <h2>Voices</h2>
+        <div class="chips" id="casts"></div>
+        <h2>Mix your own</h2>
+        <div id="mix"></div>
+      </div>
+      <div id="faces" hidden><canvas></canvas></div>
+      <form id="feel" hidden>
+        <h2>Weather</h2>
+        <div class="chips" id="sky" role="radiogroup" aria-label="Weather"></div>
+        <p id="speed"></p>
+      </form>
+    </section>
+    <script type="module" src="main.mjs"></script>
+  </body>
+</html>

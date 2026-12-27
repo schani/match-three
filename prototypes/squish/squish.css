@@ -1,0 +1,44 @@
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+body {
+  --ink: #3a2b26; --chip: #fffa; --line: #0001; --dot: radial-gradient(circle at 35% 30%, #fff 9%, #ff5571 22%, #d5123a); --label: ui-rounded, 'SF Pro Rounded', system-ui, sans-serif;
+  background: #f6efe6; color: var(--ink); font: 600 13px/1 var(--label); user-select: none; -webkit-user-select: none;
+}
+#stage { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; outline: none; }
+#hud { position: fixed; left: var(--left); width: var(--wide); bottom: calc(100% - var(--top) + 14px); display: flex; align-items: end; justify-content: space-between; padding: 0 6px; pointer-events: none; }
+#score, #chain { font: 400 34px/1 var(--display); font-variant-numeric: tabular-nums; }
+#chain { opacity: 0; transform-origin: 0 100%; transition: opacity .5s; }
+#chain.live { opacity: 1; transition: none; animation: bump .38s cubic-bezier(.2, 2.4, .4, 1); }
+@keyframes bump { from { transform: scale(.4, .7); } }
+footer { position: fixed; left: var(--left); width: var(--wide); top: calc(var(--top) + var(--wide) * .985 + 14px); bottom: max(14px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; gap: 8px; pointer-events: none; }
+footer > * { pointer-events: auto; }
+h1 { font: 400 var(--size, 30px)/1 var(--display); letter-spacing: var(--space, 0); white-space: nowrap; pointer-events: none; }
+button { all: unset; cursor: pointer; display: grid; place-items: center; }
+button:focus-visible, input:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+#skins { display: flex; gap: 6px; }
+#skins button { width: 44px; height: 44px; }
+#skins i { width: 27px; height: 27px; border-radius: 47% 53% 55% 45% / 52% 46% 54% 48%; background: var(--dot); box-shadow: 0 0 0 1px #0003, 0 0 0 2px #fff5; transition: transform .35s cubic-bezier(.3, 2.2, .5, 1); }
+#skins [aria-checked='true'] i { transform: scale(1.32); box-shadow: 0 0 0 2px var(--ink); }
+#bar { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 0 2px; }
+#bar > button { width: 44px; height: 44px; }
+svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#sound .off, #sound[aria-pressed='false'] .on { display: none; }
+#sound[aria-pressed='false'] .off { display: block; }
+#melt { display: flex; align-items: center; background: var(--chip); border-radius: 22px; padding: 3px; }
+#melt span { padding: 0 8px 0 14px; }
+#melt button { width: 42px; height: 38px; border-radius: 19px; font-size: 15px; }
+#melt [aria-checked='true'] { background: var(--ink); color: var(--paper); }
+#panel { position: fixed; left: calc(var(--left) + 6px); width: calc(var(--wide) - 12px); bottom: calc(76px + env(safe-area-inset-bottom)); background: var(--paper); color: var(--ink); border-radius: 20px; padding: 14px 18px; display: grid; gap: 4px; box-shadow: 0 0 0 1px var(--line), 0 14px 44px #0005; }
+#panel[hidden] { display: none; }
+#panel label { display: grid; grid-template-columns: 88px 1fr 40px; align-items: center; gap: 10px; height: 36px; }
+#panel output { text-align: right; font-variant-numeric: tabular-nums; }
+#panel input[type='range'] { accent-color: var(--ink); width: 100%; }
+#panel input[type='checkbox'] { accent-color: var(--ink); width: 20px; height: 20px; }
+body.lightbox { --display: 'Modak'; --size: 37px; --paper: #fffaf3; }
+body.culture { --display: 'Share Tech Mono'; --size: 25px; --space: .16em; --ink: #a9f0e0; --paper: #06171b; --chip: #0c2a2fcc; --line: #a9f0e033; --label: ui-monospace, 'SF Mono', Menlo, monospace; background: #010607; }
+body.quicksilver { --display: 'Michroma'; --size: 20px; --space: .04em; --ink: #2d2340; --paper: #f8e6e6; --chip: #ffffff66; --label: system-ui, sans-serif; background: #c9a8c4; }
+body.quicksilver :is(#score, #chain) { font-size: 24px; }
+body.tenants { --display: 'Shrikhand'; --size: 34px; --ink: #21173a; --paper: #fff3df; --chip: #fff3dfdd; background: #f09aae; }
+body.isobar { --display: 'IM Fell Double Pica'; --size: 32px; --ink: #40302a; --paper: #f8f1df; --chip: #fff8; --label: 'IM Fell Double Pica', Georgia, serif; font-size: 16px; background: #f1e9d8; }
+body.isobar h1 { font-style: italic; }
+body.isobar #melt button { font-size: 22px; }

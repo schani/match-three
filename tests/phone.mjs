@@ -3,6 +3,7 @@ import { W, X, Y } from '../game/physics.mjs'
 import { specialRate } from '../game/special.mjs'
 import { dragRate } from '../game/drag.mjs'
 import assert from 'node:assert/strict'
+import { app } from '../game/app.mjs'
 import { advanceFlood, extendChain, hint, levels, play, ended, createLevel, floodMs } from '../game/engine.mjs'
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 try {
@@ -92,7 +93,7 @@ try {
     }
     assert.deepEqual(after, expected.s)
   }
-  await page.goto(new URL('../dist/index.html', import.meta.url).href)
+  await page.goto(new URL('../dist/spillway.html', import.meta.url).href)
   await page.waitForSelector('#game:not(.loading)')
   assert.ok(await page.locator('#loader').isHidden())
   const initial = await state()
@@ -293,7 +294,7 @@ try {
     performance.now = () => now() + 60000
   })
   await page.getByText('Overwhelmed', { exact: true }).waitFor()
-  assert.doesNotMatch(await page.locator('#sheet').textContent(), /Fault Line|How to play|\d+s left/i)
+  assert.doesNotMatch(await page.locator('#sheet').textContent(), new RegExp(app + '|How to play|\\d+s left', 'i'))
   assert.equal((await state()).score, 300)
   assert.equal((await state()).timeMs, 0)
   assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('fault-line.1')).best[0]), 300)

@@ -19,6 +19,7 @@ import {
   GLASS,
   kind,
 } from './engine.mjs'
+import { app } from './app.mjs'
 import { animate, targetFPS } from './timing.mjs'
 import { W, clamp, swapDuration, swapMs, swapProgress } from './physics.mjs'
 import { boardView, icon, landscape, loadQuarry } from './stone.mjs'
@@ -286,12 +287,13 @@ function openPanel(name) {
   }
   const pickLevel = () => {
     sheet.replaceChildren()
-    el('small', 'Fault Line')
+    el('small', app)
     el('h1', 'Levels').id = 'heading'
+    btn('The Tenants', () => (location.href = './'))
     btn(level().title, end ? restart : closePanel, 'Best ' + (best[s.index] || 0).toLocaleString())
     btn('First Crystal', () => {
       try {
-        sessionStorage.setItem('fault-line.level', 'first-crystal')
+        sessionStorage.setItem('level', 'first-crystal')
       } catch {}
       location.href = 'first-crystal.html'
     })
@@ -299,7 +301,7 @@ function openPanel(name) {
     sheet.querySelector('button').focus({ preventScroll: true })
   }
   const restart = () => start(createLevel(spillway, Math.floor(Math.random() * 4294967296)))
-  if (!end) el('small', 'Fault Line')
+  if (!end) el('small', app)
   el('h1', end ? 'Overwhelmed' : level().title).id = 'heading'
   const stats = el('div', '', 'stats')
   for (const text of [
@@ -705,8 +707,6 @@ loadQuarry(levels[spillway], spillway)
     const saved = prefs.state?.index === spillway ? prefs.state : null
     await start(restoreLevel(saved), saved?.phase === 'flood')
     animate(frame, () => fx.independent && !panel && !document.hidden && loader.hidden)
-    if (location.protocol !== 'file:' && isSecureContext && 'serviceWorker' in navigator)
-      navigator.serviceWorker.register('./sw.js').catch(e => console.warn('Offline setup failed', e))
   })
   .catch((error) => {
     console.error(error)

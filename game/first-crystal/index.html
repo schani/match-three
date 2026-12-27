@@ -9,7 +9,7 @@
 // Only the level picker leads here.
 if (location.protocol !== 'file:') {
   let picked = true
-  try { picked = sessionStorage.getItem('fault-line.level') === 'first-crystal' } catch {}
+  try { picked = sessionStorage.getItem('level') === 'first-crystal' } catch {}
   if (!picked) location.replace('./')
 }
 </script>

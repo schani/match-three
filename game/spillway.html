@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
+    />
+    <meta name="theme-color" content="#05080b" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="%APP%" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./icons/180.png" />
+    <title>The Spillway</title>
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/192.png" />
+    <link rel="stylesheet" href="game.css" />
+  </head>
+  <body>
+    <div id="loader" role="status" aria-label="Loading The Spillway">
+      <div class="seal" aria-hidden="true"></div>
+      <div class="title">The Spillway</div>
+      <div class="strata" aria-hidden="true"></div>
+    </div>
+    <div class="backdrop"></div>
+    <main id="game" class="loading" aria-label="The Spillway">
+      <canvas id="vista" aria-hidden="true"></canvas>
+      <div id="hud">
+        <div class="count"><span id="moves"></span> <span>Moves</span></div>
+        <div id="goals"></div>
+      </div>
+      <canvas
+        id="board"
+        tabindex="0"
+        aria-label="Puzzle. Swipe or select two neighbors to match three. Use the arrow keys to select and Shift with an arrow to swap."
+      ></canvas>
+      <canvas id="water" aria-hidden="true" hidden></canvas>
+      <canvas id="effects" aria-hidden="true"></canvas>
+      <div id="message" role="status"></div>
+      <div id="chain"></div>
+      <div id="flood-dev" hidden>
+        <div class="fps"><span id="fps"></span><i></i><span id="fps-max"></span></div>
+        <div id="cadence"></div>
+        <div id="pacing"></div>
+        <div id="rise"></div>
+      </div>
+      <footer>
+        <button id="audio" aria-label="Sound"></button>
+        <button id="map" aria-label="Menu">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path d="M3 5h18M3 12h18M3 19h18" />
+          </svg>
+        </button>
+      </footer>
+      <dialog id="sheet" aria-labelledby="heading"></dialog>
+    </main>
+    <script type="module" src="main.mjs"></script>
+  </body>
+</html>

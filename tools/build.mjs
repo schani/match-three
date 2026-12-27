@@ -2,7 +2,9 @@ import { build, transform } from 'esbuild'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import sharp from 'sharp'
+import { app, look } from '../game/app.mjs'
 import { faces, gains, grain } from '../game/media.mjs'
+import { clips, page, pictures } from '../game/tenants/build.mjs'
 
 const data = (type, bytes) => 'data:' + type + ';base64,' + bytes.toString('base64')
 const read = (path) => readFileSync('game/' + path)
@@ -88,8 +90,9 @@ const css = read('game.css')
     const mime = path.endsWith('.jpg') ? 'image/jpeg' : 'font/woff2'
     return 'url("' + data(mime, read(path)) + '")'
   })
-const html = read('index.html')
+const html = read('spillway.html')
   .toString()
+  .replaceAll('%APP%', app)
   .replace('<link rel="stylesheet" href="game.css" />', () => '<style>' + css + '</style>')
   .replace('<script type="module" src="main.mjs"></script>', () => '<script>' + code + '</script>')
   .replace(
@@ -98,8 +101,10 @@ const html = read('index.html')
   )
 if (!html.includes('globalThis.faultAssets=') || !html.includes('data:font/woff2'))
   throw Error('Missing inline asset')
-writeFileSync('dist/index.html', html)
-console.log('index.html · ' + Math.ceil(Buffer.byteLength(html) / 1024) + ' KiB single-file build')
+writeFileSync('dist/spillway.html', html)
+console.log('spillway.html · ' + Math.ceil(Buffer.byteLength(html) / 1024) + ' KiB single-file build')
+writeFileSync('dist/index.html', page)
+console.log('index.html · ' + Math.ceil(Buffer.byteLength(page) / 1024) + ' KiB')
 
 // The level's scripts share one scope, and its workers are built from the source of its functions.
 const crystal = 'first-crystal/'
@@ -113,22 +118,29 @@ const levelHtml = level
 writeFileSync('dist/first-crystal.html', levelHtml)
 console.log('first-crystal.html · ' + Math.ceil(Buffer.byteLength(levelHtml) / 1024) + ' KiB')
 
-await sharp('concept/fault-line-card.png').resize(1200, 600).jpeg({ quality: 88 }).toFile('dist/fault-line.jpg')
+await sharp(`concept/threesies/${look}-card.webp`).resize(1200, 600).jpeg({ quality: 88 }).toFile('dist/card.jpg')
 
-const assets = ['first-crystal.html', 'manifest.webmanifest', 'icons/180.png', 'icons/192.png', 'icons/512.png']
 mkdirSync('dist/icons', { recursive: true })
+const icons = [180, 192, 512].map((size) => `icons/${size}.png`)
+for (const path of icons)
+  await sharp(`concept/threesies/${look}-icon.webp`).resize(parseInt(path.slice(6))).png({ palette: true }).toFile('dist/' + path)
+writeFileSync('dist/manifest.webmanifest', read('manifest.webmanifest').toString().replaceAll('%APP%', app))
+
+const assets = [
+  'spillway.html',
+  'first-crystal.html',
+  'manifest.webmanifest',
+  ...icons,
+  ...clips.map((name) => `sounds/${name}.mp3`),
+]
 const worker = readFileSync('game/sw.js', 'utf8')
-const hash = createHash('sha256').update(worker).update(readFileSync('dist/index.html'))
-for (const path of assets) {
-  const file = path.endsWith('.html')
-    ? readFileSync('dist/' + path)
-    : path.endsWith('.png') ? await sharp(read(path)).png({ palette: true }).toBuffer() : read(path)
-  hash.update(file)
-  writeFileSync('dist/' + path, file)
-}
+const hash = createHash('sha256').update(worker)
+for (const path of ['index.html', ...assets, ...pictures.flatMap((name) => [`art/${name}.avif`, `art/${name}-s.avif`])])
+  hash.update(readFileSync('dist/' + path))
 writeFileSync(
   'dist/sw.js',
   worker
     .replace('__VERSION__', hash.digest('hex').slice(0, 16))
-    .replace('__ASSETS__', JSON.stringify(assets)),
+    .replace('__ASSETS__', JSON.stringify(assets))
+    .replace('__PICTURES__', JSON.stringify(pictures)),
 )

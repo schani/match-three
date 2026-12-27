@@ -1,9 +1,16 @@
 const scope = self.registration.scope
-const prefix = 'fault-line:' + scope + ':'
-const version = prefix + '8ab2918d89633d97'
+const prefix = 'match-three:' + scope + ':'
+const version = prefix + '83ce573bf7e6a405'
 const home = new URL('index.html', scope).href
-const assets = ["first-crystal.html","manifest.webmanifest","icons/180.png","icons/192.png","icons/512.png"]
-const files = [scope, ...assets.map((path) => new URL(path, scope).href)]
+const assets = ["spillway.html","first-crystal.html","manifest.webmanifest","icons/180.png","icons/192.png","icons/512.png","sounds/air-dusk.mp3","sounds/air-rain.mp3","sounds/house.mp3","sounds/balloon.mp3","sounds/cartoon.mp3","sounds/choir.mp3","sounds/crisp.mp3","sounds/foe.mp3","sounds/gremlins.mp3","sounds/grownups.mp3","sounds/guest.mp3","sounds/jelly.mp3","sounds/kitchen.mp3","sounds/mouth.mp3","sounds/orchestra.mp3","sounds/swamp.mp3","sounds/toybox.mp3"]
+// Small screens get smaller pictures. Whichever size is here has to do while offline.
+const size = new URL(self.location).search === '?s' ? '-s.avif' : '.avif'
+const here = (href) => href.replace(/(-s)?\.avif$/, size)
+const files = [
+  scope,
+  ...assets.map((path) => new URL(path, scope).href),
+  ...["rooms","props","raccoon","rats","pigeon","vulture","bull","gorilla","weasel","dog","goose","rhino","mime","penguin","toad","guests","hand","dusk","park","landlord","alley","street","hall"].map((name) => new URL('art/' + name + size, scope).href),
+]
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -20,7 +27,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
       for (const key of await caches.keys())
-        if (key.startsWith(prefix) && key !== version) await caches.delete(key)
+        if ((key.startsWith(prefix) && key !== version) || key.startsWith('fault-line:' + scope)) await caches.delete(key)
       await self.clients.claim()
     })(),
   )
@@ -31,11 +38,11 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url)
   url.search = ''
   const path = url.href === home ? scope : url.href
-  if (!files.includes(path)) return
+  if (!files.includes(here(path))) return
   event.respondWith(
     (async () => {
       const cache = await caches.open(version)
-      return (await cache.match(path)) || fetch(event.request)
+      return (await cache.match(path)) || fetch(event.request).catch(async (e) => (await cache.match(here(path))) || Promise.reject(e))
     })(),
   )
 })
