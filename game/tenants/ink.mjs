@@ -1,10 +1,10 @@
-// Palette and the smallest shapes. Families come first, then the guests, then marble and plastic.
+// Palette and the smallest shapes. Families come first, then the guests, then marble, plastic and cardboard.
 import { families } from './families.mjs'
-import { guests, marble, plastic } from './guests.mjs'
+import { card, guests, marble, plastic } from './guests.mjs'
 
 export const ink = '#21173a', paper = '#fff3df', white = '#fffaf0', pink = '#ff6b76'
-export const colors = [...families, ...guests, marble, plastic].map((f) => f.ink)
-export const deep = [...families, ...guests, marble, plastic].map((f) => f.deep)
+export const colors = [...families, ...guests, marble, plastic, card].map((f) => f.ink)
+export const deep = [...families, ...guests, marble, plastic, card].map((f) => f.deep)
 const ch = (h, i) => parseInt(h.slice(i, i + 2), 16)
 // How different two inks are, 0 … 441.
 export const apart = (a, b) => {

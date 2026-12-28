@@ -37,7 +37,10 @@
       <small>%APP%</small>
       <h1 id="heading"></h1>
       <p id="stats"></p>
+      <div id="things"></div>
+      <p id="will" hidden>Left to the next tenants</p>
       <button id="go"></button>
+      <button id="lore" aria-label="The Fine Print"><span>The Fine Print</span><span></span></button>
       <h2>Levels</h2>
       <div id="levels">
         <button aria-current="true"><img src="levels/tenants.webp" alt="" /><b>The Tenants</b></button>
@@ -48,6 +51,19 @@
         <button id="again">Start over</button>
         <button id="sound">Sound <b></b></button>
       </div>
+    </section>
+    <section id="book" role="dialog" aria-label="The Fine Print" hidden>
+      <canvas></canvas>
+      <div id="floors"><div id="tall"></div></div>
+      <div id="lift"></div>
+      <article id="note" aria-live="polite" hidden>
+        <h1 id="what"></h1>
+        <p id="tale"></p>
+        <p id="small"></p>
+        <button id="prev" aria-label="Previous"></button>
+        <button id="next" aria-label="Next"></button>
+      </article>
+      <button id="shut" aria-label="Leave"><b>OUT</b></button>
     </section>
     <script type="module" src="main.mjs"></script>
   </body>

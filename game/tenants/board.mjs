@@ -1,139 +1,22 @@
-// Match-three rules over soft bodies. Every piece settles, melts and falls on its own clock.
-import { N, COUNT, ROW, COLUMN, adjacent, col, createLevel, row } from '../engine.mjs'
+// Soft bodies that live by the rules in grid.mjs. Every piece settles, melts and falls on its own clock.
+import { COUNT, adjacent, col, createLevel, row } from '../engine.mjs'
+import { AWAY, COMING, HOME, MELTING, N, NONE, WALL, fall, gather, hasOption, inLine, lines, options, swapped } from './grid.mjs'
 import { Body, World, tune } from './soft.mjs'
 
-export { N }
-export const WALL = -2 // a cell nobody can swap with
-const EMPTY = []
-const SCRATCH = new Int8Array(COUNT)
+export { N, WALL, hasOption, lines, options }
+const SWAP = 0.27 // seconds two take to change places
+const LATE = 0.55 // how far a group is set back when somebody joins it
+const HOLD = 0.92 // it holds its breath here until everybody is in
 const ease = (t) => t * t * (3 - 2 * t)
 const rand = (a, b) => a + Math.random() * (b - a)
-
-export function lines(kinds) {
-  let groups = null
-  for (let dir = 0; dir < 2; dir++) {
-    const step = dir ? N : 1
-    for (let n = 0; n < N; n++) {
-      const base = dir ? n : n * N
-      for (let j = 0; j < N; ) {
-        const start = j, k = kinds[base + j * step]
-        if (!(k >= 0)) {
-          j++
-          continue
-        }
-        while (++j < N && kinds[base + j * step] === k) {}
-        const len = j - start
-        if (len < 3) continue
-        const cells = []
-        for (let c = start; c < j; c++) cells.push(base + c * step)
-        const group = { cells, axis: dir ? COLUMN : ROW, at: -1, large: len >= 5 }
-        if (!groups) groups = [group]
-        else {
-          for (let i = groups.length - 1; i >= 0; i--) {
-            const old = groups[i]
-            let crossing = -1
-            for (let u = 0; u < old.cells.length; u++) {
-              if (cells.includes(old.cells[u])) {
-                crossing = old.cells[u]
-                break
-              }
-            }
-            if (crossing < 0) continue
-            group.at = crossing
-            group.large ||= old.large
-            for (let u = 0; u < old.cells.length; u++) {
-              if (!group.cells.includes(old.cells[u])) group.cells.push(old.cells[u])
-            }
-            groups.splice(i, 1)
-          }
-          groups.push(group)
-        }
-      }
-    }
-  }
-  return groups || EMPTY
-}
-
-function hasRunAt(g, i) {
-  const k = g[i]
-  if (!(k >= 0)) return false
-  const c = i % N, r = (i - c) / N
-  let n = 1
-  for (let x = c - 1; x >= 0 && g[i - (c - x)] === k; x--) n++
-  for (let x = c + 1; x < N && g[i + (x - c)] === k; x++) n++
-  if (n >= 3) return true
-  n = 1
-  for (let y = r - 1; y >= 0 && g[i - (r - y) * N] === k; y--) n++
-  for (let y = r + 1; y < N && g[i + (y - r) * N] === k; y++) n++
-  return n >= 3
-}
-
-export function hasOption(kinds) {
-  for (let i = 0; i < COUNT; i++) SCRATCH[i] = kinds[i] >= 0 || kinds[i] === WALL ? kinds[i] : -1
-  for (let a = 0; a < COUNT; a++) {
-    const ka = SCRATCH[a]
-    if (ka === WALL) continue
-    if (a % N < N - 1) {
-      const b = a + 1, kb = SCRATCH[b]
-      if (ka !== kb && kb !== WALL) {
-        SCRATCH[a] = kb; SCRATCH[b] = ka
-        const hit = hasRunAt(SCRATCH, a) || hasRunAt(SCRATCH, b)
-        SCRATCH[a] = ka; SCRATCH[b] = kb
-        if (hit) return true
-      }
-    }
-    if (a + N < COUNT) {
-      const b = a + N, kb = SCRATCH[b]
-      if (ka !== kb && kb !== WALL) {
-        SCRATCH[a] = kb; SCRATCH[b] = ka
-        const hit = hasRunAt(SCRATCH, a) || hasRunAt(SCRATCH, b)
-        SCRATCH[a] = ka; SCRATCH[b] = kb
-        if (hit) return true
-      }
-    }
-  }
-  return false
-}
-
-export function options(kinds) {
-  const moves = []
-  for (let i = 0; i < COUNT; i++) SCRATCH[i] = kinds[i] >= 0 || kinds[i] === WALL ? kinds[i] : -1
-  const existing = lines(SCRATCH).length > 0
-  for (let a = 0; a < COUNT; a++) {
-    const ka = SCRATCH[a]
-    if (ka === WALL) continue
-    if (a % N < N - 1) {
-      const b = a + 1, kb = SCRATCH[b]
-      if (ka !== kb && kb !== WALL) {
-        SCRATCH[a] = kb; SCRATCH[b] = ka
-        if (existing || hasRunAt(SCRATCH, a) || hasRunAt(SCRATCH, b)) {
-          const groups = lines(SCRATCH)
-          if (groups.length) moves.push({ a, b, groups, special: 0 })
-        }
-        SCRATCH[a] = ka; SCRATCH[b] = kb
-      }
-    }
-    if (a + N < COUNT) {
-      const b = a + N, kb = SCRATCH[b]
-      if (ka !== kb && kb !== WALL) {
-        SCRATCH[a] = kb; SCRATCH[b] = ka
-        if (existing || hasRunAt(SCRATCH, a) || hasRunAt(SCRATCH, b)) {
-          const groups = lines(SCRATCH)
-          if (groups.length) moves.push({ a, b, groups, special: 0 })
-        }
-        SCRATCH[a] = ka; SCRATCH[b] = kb
-      }
-    }
-  }
-  return moves
-}
 
 export class Board {
   constructor(on) {
     this.on = on
     this.world = new World(N)
     this.cells = Array(COUNT).fill(null)
-    this.seen = new Int8Array(COUNT)
+    this.seen = Array(COUNT)
+    this.where = Array(COUNT)
     this.groups = []
     this.swaps = []
     this.pairs = true // equals start melting at two instead of three
@@ -148,21 +31,15 @@ export class Board {
   deal() {
     this.next = createLevel(0, Math.floor(Math.random() * 2 ** 32)).grid
   }
-  fillKinds(settled, out) {
-    const cells = this.cells
-    for (let i = 0; i < COUNT; i++) {
-      const b = cells[i]
-      out[i] = b && !b.group && (!settled || this.settled(b)) ? b.kind : -1
-    }
-    return out
+  // Whom a cell counts as.
+  kindOf(b) {
+    return b ? b.kind : NONE
   }
   kinds(settled) {
-    const cells = this.cells, out = new Array(COUNT)
-    for (let i = 0; i < COUNT; i++) {
-      const b = cells[i]
-      out[i] = b && !b.group && (!settled || this.settled(b)) ? b.kind : NaN
-    }
-    return out
+    return this.cells.map((b) => {
+      const k = b?.group ? NONE : this.kindOf(b)
+      return k === WALL || !settled || !b || this.settled(b) ? k : NONE
+    })
   }
   settled(b) {
     if (b.partner || b.group || b.wait) return false
@@ -175,11 +52,25 @@ export class Board {
   }
   valid(a, b) {
     if (this.free) return true
-    this.fillKinds(false, SCRATCH)
-    const t = SCRATCH[a]
-    SCRATCH[a] = SCRATCH[b]
-    SCRATCH[b] = t
-    return hasRunAt(SCRATCH, a) || hasRunAt(SCRATCH, b)
+    const next = this.after(a, b)
+    return inLine(next, a) || inLine(next, b)
+  }
+  // The house once these two have changed places, as far as one can count on it: with those who melt long enough to be joined,
+  // without those who are about to fall, not yet in the house, in a hand, or falling in a stack, where they may still trade floors.
+  after(a, b) {
+    const { cells, swaps } = this, sure = Array(COUNT)
+    for (let x = 0; x < N; x++) {
+      let firm = true
+      for (let i = COUNT - N + x; i >= 0; i -= N) {
+        const o = cells[i], g = o?.group
+        if (!o || o.src) firm = false
+        const held = o?.partner && i !== a && i !== b && swaps.some((s) => s.state !== 'go' && (s.a === o || s.b === o))
+        const stacked = o?.air && (cells[i - N]?.air || cells[i + N]?.air)
+        sure[i] = this.kindOf(o) === WALL || (firm && !held && !stacked && (!g || g.match)) ? this.kindOf(o) : NONE
+        if (g && !((1 - g.t) * tune.melt > SWAP + 0.08 && this.groups.includes(g))) firm = false
+      }
+    }
+    return swapped(sure, a, b)
   }
   ready(i) {
     const b = this.cells[i]
@@ -200,13 +91,14 @@ export class Board {
   }
   drag(swap, d) {
     if (swap.state !== 'drag') return
+    swap.valid = this.valid(swap.i, swap.j)
     d = Math.max(0, d)
     swap.s = swap.valid ? Math.min(0.6, d * 0.8) : 0.34 * (1 - Math.exp(-d * 1.7))
     if (swap.valid && d > 0.55) this.release(swap, true)
   }
   release(swap, go) {
     if (swap.state !== 'drag') return
-    if (go && !swap.valid) {
+    if (go && !(swap.valid = this.valid(swap.i, swap.j))) {
       swap.state = 'nope'
       this.on('nope', swap.a.cx)
       return
@@ -219,7 +111,7 @@ export class Board {
   }
   move(swap, dt) {
     const { a, b, i, j, side } = swap
-    if (swap.state === 'go') swap.s = Math.min(1, swap.s + dt / 0.27)
+    if (swap.state === 'go') swap.s = Math.min(1, swap.s + dt / SWAP)
     if (swap.state === 'back') swap.s = Math.max(0, swap.s - dt / 0.16)
     if (swap.state === 'nope') {
       swap.s += dt / 0.2
@@ -261,35 +153,26 @@ export class Board {
     }
   }
   fall() {
-    const cells = this.cells, bodies = this.world.bodies
-    for (let x = 0; x < N; x++) {
-      let dest = COUNT - N + x, order = 0
-      for (let i = dest; i >= 0; i -= N) {
-        const b = cells[i]
-        if (!b) continue
-        if (b.group || b.partner) {
-          dest = i - N
-          continue
-        }
-        if (dest !== i) {
-          cells[dest] = b
-          cells[i] = null
-          b.wait = Math.max(b.wait || 0, 0.012 + 0.035 * order++ + rand(0, 0.03))
-          b.air = true
-        }
-        dest -= N
+    const { cells, world } = this, { falls, rooms } = fall(cells, (b) => b.group || b.partner)
+    let column = -1, order = 0, high = 0
+    for (const { from, to } of falls) {
+      if (column !== col(to)) (column = col(to)), (order = 0)
+      const b = cells[from]
+      cells[to] = b
+      cells[from] = null
+      b.wait = Math.max(b.wait || 0, 0.012 + 0.035 * order++ + rand(0, 0.03))
+      b.air = true
+    }
+    column = -1
+    for (const to of rooms) {
+      if (column !== col(to)) {
+        column = col(to)
+        high = this.top - 0.1
+        for (const b of world.bodies) if (Math.abs(b.cx - column - 0.5) < 0.7 && b.cy - 0.5 < high) high = b.cy - 0.5
       }
-      if (dest < 0) continue
-      let high = this.top - 0.1
-      for (let k = 0; k < bodies.length; k++) {
-        const b = bodies[k]
-        if (Math.abs(b.cx - x - 0.5) < 0.7 && b.cy - 0.5 < high) high = b.cy - 0.5
-      }
-      for (; dest >= 0; dest -= N) {
-        const b = this.spawn(dest, high)
-        high = b.cy - 0.5
-        cells[dest] = b
-      }
+      const b = this.spawn(to, high)
+      high = b.cy - 0.5
+      cells[to] = b
     }
     this.next = null
   }
@@ -331,8 +214,40 @@ export class Board {
     this.on('melt', group.x, group)
     return group
   }
+  // Somebody who lands beside his like while they melt goes along; so does a group he links them to.
+  join(group, list, others) {
+    for (const o of others) {
+      this.groups.splice(this.groups.indexOf(o), 1)
+      list = [...list, ...o.list]
+    }
+    for (const b of list) {
+      if (!b.group) b.from = [b.hx, b.hy]
+      b.group = group
+      group.list.push(b)
+    }
+    const n = group.list.length
+    group.x = group.list.reduce((s, b) => s + b.from[0], 0) / n
+    group.y = group.list.reduce((s, b) => s + b.from[1], 0) / n
+    group.t = Math.min(group.t, LATE)
+    this.on('join', group.x, group)
+  }
+  // Who bursts with whom. Only those who are home count, but a group waits for whoever is on his way to it.
+  match() {
+    const { cells, groups, seen, where } = this, open = groups.filter((g) => g.match)
+    for (let i = 0; i < COUNT; i++) {
+      const b = cells[i], n = b?.group ? open.indexOf(b.group) : -1
+      seen[i] = this.kindOf(b)
+      where[i] = !b || b.src ? AWAY : n >= 0 ? MELTING + n : b.group ? AWAY : this.settled(b) ? HOME : !b.partner || this.swaps.some((s) => s.state === 'go' && (s.a === b || s.b === b)) ? (b.pull ? AWAY : COMING) : AWAY
+    }
+    const { fuse, hold } = gather(seen, where)
+    open.forEach((g, n) => (g.hold = hold.has(n)))
+    for (const { cells: list, into } of fuse) {
+      const who = list.map((i) => cells[i]), [first, ...more] = into.map((n) => open[n]).filter((g) => groups.includes(g))
+      first ? this.join(first, who, more) : (this.fuse(who).match = true)
+    }
+  }
   stuck() {
-    return !this.free && !hasOption(this.fillKinds(false, SCRATCH))
+    return !this.free && !hasOption(this.kinds())
   }
   update(dt) {
     const { cells, swaps, groups, blasts } = this
@@ -343,11 +258,10 @@ export class Board {
       if (b && b.wait) b.wait = b.wait > dt ? b.wait - dt : 0
     }
     this.fall()
-    const kinds = this.fillKinds(true, this.seen)
-    const found = lines(kinds)
-    if (found.length) {
-      for (let k = 0; k < found.length; k++) this.fuse(found[k].cells.map((i) => cells[i]))
-    }
+    // Whoever got another room is not home before he is there.
+    this.home()
+    this.match()
+    const kinds = this.seen, { where } = this
     let f9 = -1, f35 = -1, f12 = -1
     const pairs = this.pairs
     for (let i = 0; i < COUNT; i++) {
@@ -355,9 +269,9 @@ export class Board {
       if (!b) continue
       let goal = 0
       if (b.group) goal = b.group.still ? 0 : 1
-      else if (pairs && kinds[i] === b.kind) {
+      else if (pairs && where[i] === HOME && kinds[i] === b.kind) {
         const c = i % N, r = (i - c) / N, k = b.kind
-        if ((c > 0 && kinds[i - 1] === k) || (c < N - 1 && kinds[i + 1] === k) || (r > 0 && kinds[i - N] === k) || (r < N - 1 && kinds[i + N] === k)) goal = 0.65
+        if ((c > 0 && where[i - 1] === HOME && kinds[i - 1] === k) || (c < N - 1 && where[i + 1] === HOME && kinds[i + 1] === k) || (r > 0 && where[i - N] === HOME && kinds[i - N] === k) || (r < N - 1 && where[i + N] === HOME && kinds[i + N] === k)) goal = 0.65
       }
       if (goal !== b.melt) {
         let f
@@ -376,17 +290,13 @@ export class Board {
       }
     }
     this.home()
-    if (groups.length === 1) {
-      const g = groups[0]
+    // A burst can change who is in line, so the next line waits until they have been matched again.
+    let burst = false
+    for (const g of [...groups]) {
       g.t += dt / tune.melt
+      if (g.hold) g.t = Math.min(g.t, HOLD)
       this.brew(g)
-      if (g.t >= 1) this.pop(g)
-    } else if (groups.length > 1) {
-      for (const g of [...groups]) {
-        g.t += dt / tune.melt
-        this.brew(g)
-        if (g.t >= 1) this.pop(g)
-      }
+      if (g.t >= 1 && !(g.match && burst)) (burst = true), this.pop(g)
     }
     if (blasts.length) {
       for (let i = 0; i < blasts.length; i++) blasts[i].age += dt
@@ -445,8 +355,11 @@ export class Board {
     }
     this.blasts.push({ x: g.x, y: g.y, age: 0, power: Math.min(2, n / 3) * tune.blast, kind: g.kind })
     if (this.blasts.length > 8) this.blasts.shift()
-    this.score += n * 50 * this.chain
+    this.score += this.worth(n)
     this.on('pop', g.x, { n, chain: this.chain, y: g.y, group: g })
+  }
+  worth(n) {
+    return n * 50 * this.chain
   }
   // No moves left: burst the board and pour a new one.
   clear(list = [...this.cells]) {

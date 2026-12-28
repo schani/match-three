@@ -7,7 +7,7 @@ import { options } from '../game/tenants/board.mjs'
 import { Game } from '../game/tenants/game.mjs'
 import { FIRST, families, kinds } from '../game/tenants/families.mjs'
 import { apart, colors, deep } from '../game/tenants/ink.mjs'
-import { BAG, guests } from '../game/tenants/guests.mjs'
+import { GIFT, guests } from '../game/tenants/guests.mjs'
 import { cast } from '../game/tenants/rig.mjs'
 import { casts } from '../game/tenants/sound.mjs'
 import { look, wardrobe } from '../game/tenants/wardrobe.mjs'
@@ -16,7 +16,7 @@ const has = (f) => assert.ok(existsSync(new URL('../game/tenants/' + f, import.m
 
 test('Every family has a temper, faces, a body and voices', () => {
   assert.equal(cast.length, FIRST + guests.length)
-  assert.deepEqual([colors.length, deep.length], [BAG + 1, BAG + 1])
+  assert.deepEqual([colors.length, deep.length], [GIFT + 1, GIFT + 1])
   for (const k of kinds) {
     assert.ok(families[k].glow && cast[k].name)
     assert.equal(wardrobe.heads[k].length, 4)

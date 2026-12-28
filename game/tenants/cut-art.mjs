@@ -6,7 +6,7 @@ for (const n of ['dusk', 'street', 'alley', 'park']) await save(sharp(`${raw}/${
 for (const [n, w] of [['landlord', 1000], ['hand', 340]])
   await save(sharp(await sharp(`${raw}/${n}.png`).trim({ threshold: 12 }).toBuffer()), n, w)
 // Islands of paint: flood the sheet, let specks join the big shape nearest to them.
-function islands(data, W, H, want) {
+function islands(data, W, H, want, alone) {
   const label = new Int32Array(W * H), list = [], solid = (i) => data[i * 4 + 3] > 60
   for (let s = 0; s < W * H; s++) {
     if (label[s] || !solid(s)) continue
@@ -23,7 +23,7 @@ function islands(data, W, H, want) {
   }
   const big = [...list].sort((a, b) => b.n - a.n).slice(0, want).sort((a, b) => a.x0 - b.x0)
   const away = (a, b) => Math.max(0, b.x0 - a.x1, a.x0 - b.x1) + Math.abs(a.x0 + a.x1 - b.x0 - b.x1) * 0.01
-  const own = list.map((a) => big.reduce((m, b) => (away(a, b) < away(a, m) ? b : m)).id)
+  const own = list.map((a) => alone ? a.id : big.reduce((m, b) => (away(a, b) < away(a, m) ? b : m)).id)
   return big.map((b) => (i) => label[i] && own[label[i] - 1] === b.id)
 }
 // How far every pixel is from the shape, for an even border.
@@ -94,6 +94,61 @@ for (const [n, names] of [['guests1', [, , 'babushka', 'achoo']], ['guests2', ['
   }
 }
 await save(sharp(`${raw}/hall.png`), 'hall', 1024)
+await save(sharp(`${raw}/shop.png`), 'shop', 1024)
+await save(sharp(await sharp(`${raw}/mother.png`).trim({ threshold: 12 }).toBuffer()), 'mother', 1000)
+// The cat, whatever else turns up, and what the pawnshop sells: stickers with a cream rim. Each sheet at one scale, or everything as large as fits.
+for (const [n, names, tall, each] of [['cat', ['cat0', 'cat1', 'cat2'], 150], ['finds', ['parcel', 'dial', 'medal', 'tag'], 150],
+  ['home1', ['bed', , , 'piano', 'tv', 'fridge'], 210, true], ['home2', [, , , 'tank', , 'stove'], 210, true], ['home3', [, 'loo', 'washer', , 'fire', ,], 210, true], ['walls', ['cuckoo', , 'mirror', , , ,], 210, true]]) {
+  const { data, info } = await sharp(`${raw}/${n}.png`).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const solid = data.map((v, i) => (i % 4 === 3 && v < 120 ? 0 : v)), edge = 6
+  let k = 0
+  for (const [i, mine] of islands(solid, info.width, info.height, names.length).entries()) {
+    if (!names[i]) continue
+    const only = Buffer.from(solid)
+    for (let p = 0; p < only.length / 4; p++) if (!mine(p)) only[p * 4 + 3] = 0
+    const cut = await sharp(await sharp(only, { raw: info }).png().toBuffer()).trim({ threshold: 12 }).png().toBuffer({ resolveWithObject: true })
+    k = each ? Math.min(tall / cut.info.height, tall / cut.info.width) : k || tall / cut.info.height
+    const { data: q, info: at } = await sharp(cut.data).resize(Math.round(cut.info.width * k)).extend({ top: edge, bottom: edge, left: edge, right: edge, background: '#0000' }).raw().toBuffer({ resolveWithObject: true })
+    const d = away((p) => q[p * 4 + 3] > 128, at.width, at.height)
+    for (let p = 0; p < at.width * at.height; p++) {
+      const a = q[p * 4 + 3] / 255
+      ;[255, 243, 223].forEach((v, j) => (q[p * 4 + j] = q[p * 4 + j] * a + v * (1 - a)))
+      q[p * 4 + 3] = 255 * Math.max(a, Math.min(1, Math.max(0, edge - 0.5 - d[p])))
+    }
+    await save(sharp(q, { raw: at }), each ? 'ware-' + names[i] : names[i], at.width)
+  }
+}
+// The house of the fine print: twelve rooms, its roof, the lift, a sign, a sheet of paper. And the blind that closes the pawnshop.
+for (const [n, at, names] of [['flats1', [[10, 494], [524, 492]], ['office', 'school', 'parlour', 'kitchen']], ['flats2', [[10, 493], [522, 492]], ['suite', 'dressing', 'mail', 'cellar']], ['flats3', [[18, 484], [522, 485]], ['works', 'attic', 'velvet', 'teal']]])
+  for (const [i, name] of names.entries()) {
+    const [left, width] = at[i % 2], [top, height] = at[i >> 1]
+    await save(sharp(`${raw}/${n}.png`).extract({ left, top, width, height }).resize(480, 480, { fit: 'fill' }), 'flat-' + name, 480)
+  }
+await save(sharp(`${raw}/roof.png`).extract({ left: 0, top: 0, width: 1536, height: 516 }), 'roof', 1000)
+await save(sharp(await sharp(`${raw}/page.png`).trim({ threshold: 12 }).toBuffer()), 'page', 640)
+for (const [n, names, sizes] of [['bits', ['lift', 'plate', 'lens'], [150, 460, 130]], ['blind', ['slat', 'pull'], [800, 100]]]) {
+  const { data, info } = await sharp(`${raw}/${n}.png`).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const solid = data.map((v, i) => (i % 4 === 3 && v < 200 ? 0 : v))
+  for (const [i, mine] of islands(solid, info.width, info.height, names.length).entries()) {
+    const only = Buffer.from(solid)
+    for (let p = 0; p < only.length / 4; p++) if (!mine(p)) only[p * 4 + 3] = 0
+    await save(sharp(await sharp(only, { raw: info }).png().toBuffer()).trim({ threshold: 12 }), names[i], sizes[i])
+  }
+}
+// The Landlord's arm, taken apart, all at one scale, as lilac as the hands on the roof. The lines of pain around his fingers go.
+{
+  const { data, info } = await sharp(`${raw}/arm.png`).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  const solid = data.map((v, i) => (i % 4 === 3 && v < 120 ? 0 : v)), names = ['sleeve', 'claw', 'pinch', 'sore']
+  for (const [i, mine] of islands(solid, info.width, info.height, names.length, true).entries()) {
+    const only = Buffer.from(solid)
+    for (let p = 0; p < only.length; p += 4) {
+      if (!mine(p / 4)) only[p + 3] = 0
+      else if (i && only[p + 2] >= only[p] && only[p] > only[p + 1]) [0.95, 0.87, 1.12].forEach((k, j) => (only[p + j] = Math.min(255, only[p + j] * k)))
+    }
+    const cut = await sharp(await sharp(only, { raw: info }).png().toBuffer()).trim({ threshold: 12 }).png().toBuffer({ resolveWithObject: true })
+    await save(sharp(cut.data), names[i], Math.round(cut.info.width * 0.72))
+  }
+}
 // People of the street: three poses each at one scale, all standing on the lower edge, with a cream rim that lifts them off the houses.
 for (const [n, tall] of Object.entries({ raccoon: 205, rats: 250, pigeon: 170, vulture: 255, bull: 215, gorilla: 265, weasel: 235, dog: 112, goose: 150, rhino: 265, mime: 230, penguin: 235, toad: 220 })) {
   const { data, info: { width: W, height: H } } = await sharp(`${raw}/${n}.png`).ensureAlpha().raw().toBuffer({ resolveWithObject: true })

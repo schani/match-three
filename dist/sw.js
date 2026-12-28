@@ -1,6 +1,6 @@
 const scope = self.registration.scope
 const prefix = 'match-three:' + scope + ':'
-const version = prefix + '7ad05f627dc65935'
+const version = prefix + 'd8674c4c812a62cd'
 const home = new URL('index.html', scope).href
 const assets = ["spillway.html","first-crystal.html","manifest.webmanifest","icons/180.png","icons/192.png","icons/512.png","sounds/air-dusk.mp3","sounds/air-rain.mp3","sounds/house.mp3","sounds/balloon.mp3","sounds/cartoon.mp3","sounds/choir.mp3","sounds/crisp.mp3","sounds/foe.mp3","sounds/gremlins.mp3","sounds/grownups.mp3","sounds/guest.mp3","sounds/jelly.mp3","sounds/kitchen.mp3","sounds/mouth.mp3","sounds/orchestra.mp3","sounds/swamp.mp3","sounds/toybox.mp3"]
 // Small screens get smaller pictures. Whichever size is here has to do while offline.
@@ -9,7 +9,7 @@ const here = (href) => href.replace(/(-s)?\.avif$/, size)
 const files = [
   scope,
   ...assets.map((path) => new URL(path, scope).href),
-  ...["rooms","props","raccoon","rats","pigeon","vulture","bull","gorilla","weasel","dog","goose","rhino","mime","penguin","toad","guests","hand","dusk","park","landlord","alley","street","hall"].map((name) => new URL('art/' + name + size, scope).href),
+  ...["rooms","props","raccoon","rats","pigeon","vulture","bull","gorilla","weasel","dog","goose","rhino","mime","penguin","toad","guests","arm","finds","flats","hand","landlord","dusk","alley","hall","park","page","mother","roof","street","shop"].map((name) => new URL('art/' + name + size, scope).href),
 ]
 
 self.addEventListener('install', (event) => {

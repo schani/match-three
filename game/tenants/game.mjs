@@ -1,17 +1,19 @@
 // The Tenants' rules on top of the soft board: rent, the Landlord's watch and his hand, queues, staged bursts and guests.
-import { Board, N, WALL, hasOption, lines, options } from './board.mjs'
+import { Board } from './board.mjs'
+import { N, NONE, WALL, deal, hasOption, lines, options, swapped } from './grid.mjs'
 import { Body, area, rests, tune } from './soft.mjs'
 import { COUNT, adjacent, col, row } from '../engine.mjs'
 import { FIRST, kinds } from './families.mjs'
-import { BAG, BUST, guests, isBag, isBust, isGuest, isTenant, isWall } from './guests.mjs'
+import { BAG, BUST, GIFT, guests, isBag, isBust, isGift, isGuest, isTenant, isWall } from './guests.mjs'
 import { powers } from './powers.mjs'
+import { Surprises } from './surprises.mjs'
 
 export { N, options }
 export const HOUR = 45 // seconds once around the watch
+const HURRY = 0.15 // how much faster it runs with every lease
 const ease = (t) => ((t = Math.max(0, Math.min(1, t))), t * t * (3 - 2 * t)), rand = (a, b) => a + Math.random() * (b - a)
 const any = () => Math.floor(Math.random() * FIRST), pick = (l) => l[Math.floor(Math.random() * l.length)]
 const CROWD = 7 // guests at a time
-const LONG = 5 // bursts in one chain reaction, not counting the player's own, that bring a guest
 const GRACE = 4 // seconds to go on once the bill is paid
 const EXTRA = 2 // owed on top for everyone he gets
 const BUSTS = 9 // busts at a time
@@ -42,6 +44,7 @@ export class Game extends Board {
     this.level = 0
     this.over = 0
     this.acts = [] // guests at work
+    this.odd = new Surprises(this)
     this.hire()
     this.open()
     // The first tenants are nearly home when the curtain rises.
@@ -54,19 +57,19 @@ export class Game extends Board {
   }
   // Every family, no line yet, at least one move. Busts are at the bottom of their columns by then.
   deal() {
-    const g = (this.next = []), tall = Array(N).fill(0)
+    const tall = Array(N).fill(0)
     this.cells.forEach((b, i) => b && isWall(b) && tall[col(i)]++)
-    for (let tries = 200; tries--; ) {
-      for (let i = 0; i < N * N; i++) {
-        if (row(i) >= N - tall[col(i)]) g[i] = WALL
-        else
-          do g[i] = any()
-          while ((col(i) > 1 && g[i - 1] === g[i] && g[i - 2] === g[i]) || (row(i) > 1 && g[i - N] === g[i] && g[i - 2 * N] === g[i]))
-      }
-      if (hasOption(g)) return
-    }
+    const g = (this.next = deal(() => this.anyone(), tall))
     // Walled in: somebody comes to help.
-    g[pick(g.flatMap((k, i) => (k === WALL ? [] : [i])))] = pick(this.crew)
+    if (!hasOption(g)) g[pick(g.flatMap((k, i) => (k === WALL ? [] : [i])))] = pick(this.crew)
+  }
+  // One family has everybody over: every third is one of them.
+  anyone() {
+    return this.odd?.twist === 'reunion' && Math.random() < 0.22 ? this.odd.kin : any()
+  }
+  // What is left to spend. The score counts everything ever earned.
+  get money() {
+    return this.score - this.odd.spent
   }
   // crew: the guests who may drop in so far. bench: those still to be offered.
   hire() {
@@ -83,26 +86,30 @@ export class Game extends Board {
     this.idling = 0
     this.reach = null // his hand: { b, t, hold }
     this.itch = 6 // seconds until he wants somebody
+    this.odd.lease()
     const owed = [...kinds].sort(() => Math.random() - 0.5).slice(0, 3).sort()
-    this.goals = owed.map((kind) => ({ kind, left: 10 + 3 * Math.min(9, this.level - 1) + Math.floor(Math.random() * 3) }))
+    this.goals = owed.map((kind) => ({ kind, left: Math.round((10 + 3.5 * (this.level - 1) + Math.floor(Math.random() * 3)) * (this.odd.boss ? 1.2 : 1)) }))
     if (this.level < 2) return
     const old = [...this.crew].sort(() => Math.random() - 0.5)
     this.offer = { kinds: [...this.bench.slice(0, 2), ...old].slice(0, 2) }
+    this.odd.stock()
     this.on('offer', 3.5, this.offer)
   }
   take(dest) {
     if (this.next) return this.next[dest]
     const bust = this.owing.findIndex((q) => q.x === col(dest))
     if (bust >= 0) return (this.was = this.owing.splice(bust, 1)[0].was), BUST
+    if (this.odd.post) return this.odd.post--, (this.was = any()), GIFT
     const line = this.line[col(dest)]
-    line.push(any())
+    line.push(this.anyone())
     return line.shift()
   }
   spawn(dest, high) {
     const pour = this.next, b = super.spawn(dest, high)
     this.dress(b)
     if (isGuest(b)) this.on('guest', b.cx, b)
-    if (isBust(b)) (b.was = this.was), this.untie(b)
+    if (isBust(b) || isGift(b)) (b.was = this.was), this.untie(b)
+    if (!pour) this.odd.lucky(b)
     if (this.source && !pour) {
       this.world.bodies.pop()
       b.src = this.source(col(dest), this.cells.filter((c) => c?.src).length)
@@ -132,6 +139,7 @@ export class Game extends Board {
     b.build = isTenant(b) ? 0.92 + 0.13 * Math.random() : 1.06
   }
   turn(b, kind) {
+    b.gold = 0
     b.kind = kind
     b.seed = Math.random()
     b.mind = b.kept = null
@@ -169,6 +177,14 @@ export class Game extends Board {
     for (let i = 0; i < COUNT; i++) {
       const b = cells[i]
       if (!b || b.group || b.partner || b.src || b.wait || b.pull) continue
+      // Whoever stands on somebody still on his way is not stuck, he waits. Pushing would only drive him into the one below.
+      const o = cells[i + N]
+      if (!b.thin && o && !o.group && !o.partner && !isWall(o) && (o.src || (o.cy < o.hy - 0.12 && o.cy > b.cy))) {
+        if (b.jam > 0.5) this.untie(b)
+        b.jam = 0
+        b.room = -1
+        continue
+      }
       const dx = b.cx - b.hx, dy = b.cy - b.hy, far2 = dx * dx + dy * dy
       if (far2 < 0.04 && b.vx * b.vx + b.vy * b.vy < 9) {
         // Solid again only once all the way home, or he is pushed straight back out.
@@ -183,7 +199,7 @@ export class Game extends Board {
         if (b.room !== i || far < b.best - 0.05) {
           b.room = i
           b.best = far
-        } else if ((b.jam += dt) > 0.5) {
+        } else if ((b.jam += b.jam < 0.5 && b.vx * b.vx + b.vy * b.vy > 9 ? dt / 10 : dt) > 0.5) { // in full flight nobody is stuck
           b.grip = 5
           b.thin = b.jam > 1
         }
@@ -192,11 +208,18 @@ export class Game extends Board {
   }
   // Nobody moves once the hour is over. After the bill is paid, the combo that did it may still run: a few seconds more.
   get playing() {
-    return !this.offer && (this.free || (!!this.time && !this.over && !!this.grace))
+    return !this.offer && !this.odd.shop && (this.free || (!!this.time && !this.over && !!this.grace))
   }
   // Marble stays where it is.
   ready(i) {
-    return super.ready(i) && !isWall(this.cells[i])
+    return super.ready(i) && !this.blocked(this.cells[i])
+  }
+  blocked(b) {
+    return isWall(b) || this.odd.holds(b)
+  }
+  // Moves with two who can be moved.
+  ways(settled) {
+    return options(this.kinds(settled)).filter(({ a, b }) => this.ready(a) && this.ready(b))
   }
   begin(i, j, side) {
     const swap = this.playing ? super.begin(i, j, side) : null
@@ -204,14 +227,13 @@ export class Game extends Board {
   }
   // What a swap would burst: [{ kind, n }].
   plan(i, j) {
-    const kinds = this.kinds()
-    ;[kinds[i], kinds[j]] = [kinds[j], kinds[i]]
+    const kinds = this.after(i, j)
     return lines(kinds).filter(({ cells }) => cells.includes(i) || cells.includes(j)).map(({ cells }) => ({ kind: kinds[cells[0]], n: cells.length }))
   }
   // The largest match one move could make of each family.
   ripe() {
     const most = kinds.map(() => 0)
-    for (const { a, b } of options(this.kinds(true))) for (const { kind, n } of this.plan(a, b)) most[kind] = Math.max(most[kind], n)
+    for (const { a, b } of this.ways(true)) for (const { kind, n } of this.plan(a, b)) most[kind] = Math.max(most[kind], n)
     return most
   }
   // The best a tenant could do from where he is.
@@ -220,10 +242,12 @@ export class Game extends Board {
   }
   release(swap, go) {
     const was = swap.state
-    super.release(swap, go)
+    if (was === 'drag' && this.playing) swap.plan = this.plan(swap.i, swap.j)
+    super.release(swap, go && this.playing)
     if (was === 'drag' && swap.state === 'go') this.spend()
   }
   spend() {
+    this.odd.moved(this.waiting)
     this.waiting = false
     this.idling = 0
     for (const b of this.bags()) b.rot++
@@ -254,7 +278,7 @@ export class Game extends Board {
   }
   // A tenant who can be buried; rather not next to other rubbish.
   victim(among = this.cells.filter((_, i) => row(i) > 1)) {
-    const list = among.filter((b) => b && isTenant(b) && this.settled(b) && !b.fuse && b !== this.reach?.b && !this.thrown.some((q) => q.b === b))
+    const list = among.filter((b) => b && isTenant(b) && this.settled(b) && !b.fuse && b !== this.reach?.b && !this.odd.holds(b) && !this.thrown.some((q) => q.b === b))
     return pick(list.filter((b) => !around(this.cells.indexOf(b)).some((i) => this.cells[i] && isBag(this.cells[i])))) || pick(list)
   }
   bury(b) {
@@ -279,7 +303,7 @@ export class Game extends Board {
     // Full bags spill once everything has come to rest: the last move can still save the neighbors.
     if (!(this.calm > 0.35) || this.over || this.offer || this.paid()) return
     for (const b of this.bags()) {
-      if (b.rot < ROT || !this.settled(b)) continue
+      if (!this.settled(b) || this.odd.burn(b) || b.rot < ROT) continue
       const o = this.bags().length < BAGS && this.victim(around(this.cells.indexOf(b)).map((i) => this.cells[i]))
       b.rot = o ? 0 : ROT - 1
       if (o) this.bury(o), this.on('spill', o.cx, { b, o })
@@ -293,10 +317,10 @@ export class Game extends Board {
   watch(dt) {
     if (!this.ticking) return
     if (this.nap) return void (this.nap = Math.max(0, this.nap - dt))
-    this.time = Math.max(0, this.time - dt)
+    this.time = Math.max(0, this.time - dt * (1 + HURRY * (this.level - 1)))
     if ((this.idling += dt) > 7) {
       this.idling = 4.6
-      this.nudge(pick(options(this.kinds(true))))
+      this.nudge(pick(this.ways(true)))
     }
     if (this.reach) this.reach.t += dt / this.reach.hold
     else if ((this.itch -= dt) <= 0 && !this.grope()) this.itch = 1.5
@@ -304,28 +328,30 @@ export class Game extends Board {
   // He wants somebody who owes him, on a high floor, and only where a single move can stop him.
   grope() {
     const kinds = this.kinds(true), owed = this.goals.filter((g) => g.left).map((g) => g.kind), prey = new Set()
-    for (const { a, b } of options(kinds)) {
-      const next = kinds.slice()
-      ;[next[a], next[b]] = [kinds[b], kinds[a]]
-      for (const { cells } of lines(next)) for (const c of cells) for (const i of [c, ...around(c)]) if (row(i) < Math.min(5, 2 + this.level) && i !== a && i !== b && owed.includes(kinds[i])) prey.add(i)
+    for (const { a, b } of this.ways(true)) {
+      for (const { cells } of lines(swapped(kinds, a, b))) for (const c of cells) for (const i of [c, ...around(c)]) if (row(i) < Math.min(5, 2 + this.level) && i !== a && i !== b && owed.includes(kinds[i])) prey.add(i)
     }
     const b = this.cells[pick([...prey])]
     if (!b) return false
-    this.reach = { b, t: 0, hold: Math.max(4.5, 8.5 - 0.5 * this.level) }
+    this.reach = { b, t: 0, hold: Math.max(4.5, 8.5 - 0.5 * this.level), burn: this.odd.has('stove') && this.odd.burns++ % 2 === 0 }
     this.on('reach', b.cx, this.reach)
     return true
   }
   // Empty-handed.
   drop() {
     this.reach = null
-    this.itch = Math.max(3, rand(7, 10) - 0.5 * this.level)
+    this.itch = Math.max(3, rand(7, 10) - 0.5 * this.level) * (this.odd.boss ? 0.5 : 1)
   }
   grasp() {
     const { reach: r } = this
     if (!r) return
     const { b } = r, idx = this.cells.indexOf(b)
     if (idx < 0) return this.slap()
+    if (this.odd.has('fridge') && !this.odd.fed && r.t > 0.4) return this.drop(), (this.odd.fed = true), this.odd.use('fridge', b.cx, b.cy), this.on('fed', b.cx, b)
+    if (r.burn && r.t > 0.6) return this.odd.use('stove', b.cx, b.cy), this.slap()
     if (r.t < 1 || b.group || b.partner || !this.settled(b)) return
+    // The cat does not share.
+    if (this.odd.holds(b)) return this.on('scratch', b.cx, b), this.slap()
     this.drop()
     this.cells[idx] = null
     if (this.busts().length + this.owing.length < BUSTS) this.owing.push({ x: col(idx), was: b.kind })
@@ -390,9 +416,7 @@ export class Game extends Board {
     const kinds = this.kinds(), all = new Set()
     for (const j of around(i)) {
       if (kinds[j] === WALL) continue
-      const next = kinds.slice()
-      ;[next[i], next[j]] = [kinds[j], kinds[i]]
-      for (const { cells } of lines(next)) if (cells.includes(i) || cells.includes(j)) for (const c of cells) if (c !== i && c !== j) all.add(this.cells[c])
+      for (const { cells } of lines(swapped(kinds, i, j))) if (cells.includes(i) || cells.includes(j)) for (const c of cells) if (c !== i && c !== j) all.add(this.cells[c])
     }
     return [...all]
   }
@@ -419,29 +443,16 @@ export class Game extends Board {
   idle() {
     return this.cells.filter((b) => b && !b.group && !b.partner && !b.src && !b.fuse)
   }
-  fillKinds(settled, out) {
-    const cells = this.cells
-    for (let i = 0; i < COUNT; i++) {
-      const b = cells[i]
-      out[i] = b && !b.group && isWall(b) ? WALL : b && b.kind < FIRST && !b.group && (!settled || this.settled(b)) ? b.kind : -1
-    }
-    return out
-  }
-  kinds(settled) {
-    const cells = this.cells, out = new Array(COUNT)
-    for (let i = 0; i < COUNT; i++) {
-      const b = cells[i]
-      out[i] = b && !b.group && isWall(b) ? WALL : b && b.kind < FIRST && !b.group && (!settled || this.settled(b)) ? b.kind : NaN
-    }
-    return out
+  kindOf(b) {
+    return !b ? NONE : isWall(b) ? WALL : isTenant(b) ? b.kind : NONE
   }
   valid(a, b) {
-    return isGuest(this.cells[a]) || isGuest(this.cells[b]) || super.valid(a, b)
+    return isGuest(this.cells[a]) || isGuest(this.cells[b]) || this.odd.loves(this.cells[a]) || this.odd.loves(this.cells[b]) || super.valid(a, b)
   }
   stuck() {
     const cells = this.cells
     for (let i = 0; i < COUNT; i++) if (cells[i] && isGuest(cells[i])) return false
-    return super.stuck()
+    return this.odd.cat ? !this.free && !this.ways().length : super.stuck()
   }
   // The color that helps most.
   wanted(not) {
@@ -508,7 +519,11 @@ export class Game extends Board {
     this.leave(b)
     b.group = null
     this.pay(b.kind, [b])
-    this.score += 50
+    this.score += this.worth(1)
+  }
+  // Dollars. A long chain pays well, but not without end.
+  worth(n) {
+    return n * 2 * Math.min(5, Math.max(1, this.chain)) * (this.odd.has('washer') ? 1.5 : 1)
   }
   // b takes over the room of o.
   house(b, o) {
@@ -530,7 +545,7 @@ export class Game extends Board {
   // The player has picked. The other one goes to the end of the bench.
   choose(i, x = 3.5, y = 3.5, size = 1) {
     const { kinds } = this.offer, kind = kinds[i], other = kinds[1 - i], waits = this.bench.includes(other)
-    this.offer = null
+    this.offer = this.odd.shop = null
     this.bench = this.bench.filter((k) => !kinds.includes(k))
     if (waits) this.bench.push(other)
     if (!this.crew.includes(kind)) this.crew.push(kind)
@@ -549,7 +564,7 @@ export class Game extends Board {
     this.acts.push(act)
   }
   invite(kind) {
-    const list = this.idle().filter((b) => isTenant(b) && this.settled(b)), inner = list.filter((b) => Math.abs(b.hx - 3.5) < 2.2 && Math.abs(b.hy - 3.5) < 2.2), b = pick(inner.length ? inner : list)
+    const list = this.idle().filter((b) => this.odd.plain(b)), inner = list.filter((b) => Math.abs(b.hx - 3.5) < 2.2 && Math.abs(b.hy - 3.5) < 2.2), b = pick(inner.length ? inner : list)
     if (!b || this.over || this.offer || this.guests().length >= CROWD) return false
     this.turn(b, kind)
     b.size = 0.4
@@ -594,7 +609,10 @@ export class Game extends Board {
     this.grasp()
     this.digest(dt)
     this.rubbish(dt)
+    this.odd.step(dt)
     if (this.luck && !this.groups.length && !this.acts.length && this.cells.every((b) => b && !b.fuse && this.settled(b)) && !lines(this.kinds(true)).length) this.luck = 0
+    // Nobody holds up the end.
+    if (!this.playing) for (const s of this.swaps) if (s.state === 'drag') super.release(s, false)
     const done = this.paid()
     this.grace = done ? Math.max(0, this.grace - dt) : GRACE
     if (this.over) {
@@ -602,7 +620,7 @@ export class Game extends Board {
       if (this.over > 0 || (done && (this.calm < 0.3 || (this.calm < 3 && !this.cells.every((b) => this.settled(b)))))) return
       // Paid up, the tenants stay. Otherwise it is over until restart().
       this.over = done ? 0 : Infinity
-      done ? this.open() : this.on('end', 3.5, this)
+      done ? this.open() : (this.odd.bequeath(), this.on('end', 3.5, this))
     } else if ((done || !this.time) && this.calm > 0.5 && !this.swaps.length && !this.taken.length) {
       const cells = this.cells
       for (let i = 0; i < COUNT; i++) {
@@ -614,7 +632,7 @@ export class Game extends Board {
       if (last) return void this.go(last)
       this.drop()
       this.over = done ? 2.6 : 3.4
-      this.score += 10 * Math.round(this.time)
+      this.score += 5 * Math.round(this.time)
       this.on(done ? 'win' : 'lose', 3.5, this)
       // A clean house for whoever pays.
       if (done) this.strike(this.walls(), 0.13, 0.5)
@@ -626,6 +644,7 @@ export class Game extends Board {
     this.cells.fill(null)
     for (const k of ['groups', 'swaps', 'acts', 'waves', 'taken', 'owing', 'thrown']) this[k] = []
     this.world.bodies = []
+    this.odd.reset()
     this.hire()
     this.deal()
     this.open()
@@ -635,30 +654,52 @@ export class Game extends Board {
   // Whoever was about to burst is still in line and will do so again; bags in the air have landed.
   save() {
     if ((!this.score && !this.offer) || this.over || (this.paid() && !this.offer)) return null
-    const { level, score, time, nap, goals, crew, bench, offer, owing } = this
+    const { level, score, time, nap, waiting, goals, crew, bench, offer, owing } = this
+    // Out of their rooms: just picked, or at work.
+    const guests = this.acts.filter(({ b }) => !this.cells.includes(b)).map(({ b }) => b.kind)
     const cells = this.cells.map((b) => {
-      if (!b) return { kind: any() }
-      const { kind, seed, was, rot } = b
-      return this.thrown.some((q) => q.b === b) ? { kind: BAG, seed, was: kind, rot: 0 } : { kind, seed, was, rot }
+      if (!b) return { kind: any(), seed: Math.random() }
+      const { kind, seed, was, rot, gold } = b
+      return isTenant(b) && this.thrown.some((q) => q.b === b) ? { kind: BAG, seed, was: kind, rot: 0 } : { kind, seed, was, rot, gold, hit: b.fuse || (this.groups.includes(b.group) && !b.group.match) ? 1 : undefined }
     })
-    return { v: 1, level, score, time, nap, goals, crew, bench, offer, owing, cells }
+    return { v: 1, level, score, time, nap, waiting, goals, crew, bench, offer, owing, guests, cells, odd: this.odd.save() }
   }
-  restore({ v, cells, ...rest }) {
+  restore({ v, cells, guests = [], odd, ...rest }) {
     if (v !== 1) return false
     Object.assign(this, rest)
-    this.cells = cells.map((q, i) => {
+    this.cells = cells.map(({ hit, ...q }, i) => {
       const b = new Body(q.kind, col(i) + 0.5, row(i) + 0.5)
       this.dress(b)
       return Object.assign(b, q, { size: b.build })
     })
     this.world.bodies = [...this.cells]
+    this.strike(this.cells.filter((_, i) => cells[i].hit))
+    for (const kind of guests) this.debut(kind, 3.5, 3.5, 1)
+    if (odd) this.odd.restore(odd)
+    if (this.odd.shop) this.on('shop', 3.5, this.odd.shop)
     if (this.offer) this.on('offer', 3.5, this.offer)
     return true
   }
   fuse(list) {
-    const group = super.fuse(list), move = list.find((b) => b.move && this.clock - b.move.at < 1 && b.move.groups.length < b.move.most)?.move
-    if (move) (group.move = move), move.groups.push(group)
+    const group = super.fuse(list)
+    this.credit(group, list)
     return group
+  }
+  // The player's own doing?
+  credit(group, list) {
+    const move = !group.move && list.find((b) => b.move && this.clock - b.move.at < 1 && b.move.groups.length < b.move.most)?.move
+    if (move) (group.move = move), move.groups.push(group)
+  }
+  join(group, list, others) {
+    // What belongs to one move of the player's cannot count for another.
+    for (const o of others) if (o.move) {
+      const { move } = o, ours = (group.move ??= move) === move
+      move.groups = move.groups.filter((q) => q !== o && q !== group)
+      if (ours) move.groups.push(group)
+      if (move.pick === o) move.pick = ours ? group : undefined
+    }
+    super.join(group, list, others)
+    this.credit(group, list)
   }
   // A shock takes its time: near tenants first, the far side of the house last.
   ripple(dt) {
@@ -704,19 +745,22 @@ export class Game extends Board {
     super.pop(g)
     this.waves.push({ x: g.x, y: g.y, r: 0.4, power: 7 * tune.blast * Math.sqrt(n / 3) })
     // Under his fingers.
-    if (reach && reach === this.reach && g.list.some(({ from: [x, y] = [9, 9] }) => Math.hypot(x - reach.b.hx, y - reach.b.hy) < 1.1)) this.slap()
+    if (reach && reach === this.reach && rooms.some((i) => around(i).some((j) => this.cells[j] === reach.b))) this.slap()
     // What a guest brings together also cracks the marble around it.
     if (g.work) this.strike(this.walls().filter((b) => Math.hypot(b.hx - g.x, b.hy - g.y) < 2.1), 0.08, 0.1)
-    if (n > 2) for (const b of new Set(rooms.flatMap(around).map((i) => this.cells[i]))) if (b && isBag(b) && !b.group) this.clean(b)
+    if (n > 2) for (const b of new Set(rooms.flatMap(around).map((i) => this.cells[i]))) if (b && !b.group) isBag(b) ? this.clean(b) : isGift(b) && !b.src && this.odd.unwrap(b)
+    this.odd.popped(g, rooms)
     // Four at once, or a long chain, make room for a guest until the lease is up.
-    const long = n > 2 && !g.move && !g.work && ++this.luck === LONG, some = n > 6 ? 3 : n > 4 ? 2 : +(n > 3 || long)
+    const long = n > 2 && !g.move && !g.work && ++this.luck === this.odd.long, many = n > 6 ? 3 : n > 4 ? 2 : +(n > 3 || long), some = many && many + this.odd.has('mirror')
     if (!some || g.work || !this.time || this.paid()) return
     const far = (i) => Math.hypot(col(i) + 0.5 - g.x, row(i) + 0.5 - g.y)
+    if (this.odd.has('mirror') && n > 3) this.odd.use('mirror', g.x, g.y)
+    if (this.odd.has('piano') && long) this.odd.use('piano', g.x, g.y)
     for (const i of rooms.sort((a, b) => far(a) - far(b)).slice(0, some)) if (this.guests().length < CROWD) this.born(pick(this.crew), g.x, g.y, i)
   }
   // from: who pays. Returns how many still owed something.
   pay(kind, from) {
-    const goal = this.goals.find((q) => q.kind === kind), list = from.slice(0, goal?.left || 0)
+    const goal = this.goals.find((q) => q.kind === kind), list = from.slice(0, this.over ? 0 : goal?.left || 0)
     if (!list.length) return 0
     goal.left -= list.length
     this.on('pay', list[0].cx, { kind, list })

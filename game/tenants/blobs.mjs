@@ -7,6 +7,7 @@ import { look } from './wardrobe.mjs'
 
 const SUB = 3, R = M * SUB, MAX = 96, ROW = 26
 const seam = 0.026, reach = 0.301
+const solid = 0.15 // the field just outside a skin
 const blur = 0.4 // of the glow, in cells
 const left = -0.5, right = 7.5, low = 7.6, spill = 1.75
 
@@ -77,7 +78,7 @@ void finish(inout Blob s, highp vec2 u, highp vec4 a, highp vec4 b, highp float 
   s.n=-s.g*.47*min(1.,exp(.8-1.6*s.f)); float l=length(s.n); s.n*=min(1.,.985/max(l,1e-4)); s.nz=sqrt(1.-dot(s.n,s.n));
   // Everyone's fields together weigh what a pixel says.
   highp vec4 r=texture(F2,u); highp float all=max(dot(a,vec4(1))+b.x+b.w,1e-3); r/=all;
-  s.uv=r.xy; s.seed=r.w; highp float m=b.y/all, ratio=own/all; s.melt=max(m,.6*smoothstep(.97,.88,ratio)); s.film=smoothstep(1.2,1.8,b.z/all); s.c=uPal[s.k];
+  s.uv=r.xy; s.seed=r.w; highp float m=b.y/all, ratio=own/all; s.melt=max(m,.6*smoothstep(.995,.95,ratio)); s.film=smoothstep(1.2,1.8,b.z/all); s.c=uPal[s.k];
   // Equals run together only within a match: a line where the checkerboard changes, or the melting ends.
   s.seam=max(smoothstep(.44,.3,abs(r.z-.5))*smoothstep(.45,.15,m),smoothstep(.26,.14,abs(m-.5)))*smoothstep(.75,.95,ratio); }
 float dots(highp vec2 p, float tone, highp vec2 a, highp float n){ vec2 q=fract(mat2(a.x,a.y,-a.y,a.x)*p*n)-.5; float r=sqrt(clamp(tone,0.,1.))*.62, w=n/uCell.z; return smoothstep(r+w,r-w,length(q)); }
@@ -122,10 +123,17 @@ vec3 body(highp vec2 p, Blob s){
   return mix(c,mix(hue,vec3(1),.25),pin(p-.02,s,lit*(.05+1.7*rim*rim),${turn(0.4)},17.)*.9); }
 float key(highp vec2 p, highp float t, float cov){ highp float w=.13+.015*sin(p.x*11.+2.*sin(p.y*7.))*sin(p.y*13.); return cov*smoothstep(w,w-.035,1.-t); }
 void over(vec3 c, float a){ o=vec4(c*a,a)+o*(1.-a); }
+void skin(inout Blob s, highp vec2 u, highp float own){
+  highp vec2 e=uBox.zw*uGrid.x, d;
+  if(s.k<4){ highp vec4 w=vec4(equal(ivec4(s.k),ivec4(0,1,2,3)));
+    d=vec2(dot(w,texture(F0,u+vec2(e.x,0))-texture(F0,u-vec2(e.x,0))),dot(w,texture(F0,u+vec2(0,e.y))-texture(F0,u-vec2(0,e.y)))); }
+  else { highp vec2 w=vec2(s.k==4,s.k==5);
+    d=vec2(dot(w,texture(F1,u+vec2(e.x,0)).xw-texture(F1,u-vec2(e.x,0)).xw),dot(w,texture(F1,u+vec2(0,e.y)).xw-texture(F1,u-vec2(0,e.y)).xw)); }
+  highp float f=pow(own,.4); s.g=d*.4*f/(own*2.*uGrid.x); s.f=f; s.cov=edge(f,s.g); }
 void main(){ highp vec2 p=vP; o=vec4(0);
   bool inside=p.x>=${left}&&p.x<=${right}&&p.y>=uSpan.x&&p.y<=uSpan.y;
   float g=0., h=0.; bool near=false;
-  highp vec2 u; highp vec4 a,b; highp float own=0.; Blob s; s.cov=0.;
+  highp vec2 u; highp vec4 a,b; highp float own=0.; Blob s; s.cov=0.; int under=0;
   if(inside){
     g=glow(p-vec2(.05,.10)).a; h=glow(p-vec2(.02,.035)).a; near=g>=.4||h>=.4;
     if(near){
@@ -133,12 +141,11 @@ void main(){ highp vec2 p=vP; o=vec4(0);
       s.k=b.w>b.x?5:4; own=max(b.x,b.w);
       for(int k=0;k<4;k++) if(a[k]>own){ own=a[k]; s.k=k; }
       if(own>=.0493){
-        highp vec2 e=uBox.zw*uGrid.x, d;
-        if(s.k<4){ highp vec4 w=vec4(equal(ivec4(s.k),ivec4(0,1,2,3)));
-          d=vec2(dot(w,texture(F0,u+vec2(e.x,0))-texture(F0,u-vec2(e.x,0))),dot(w,texture(F0,u+vec2(0,e.y))-texture(F0,u-vec2(0,e.y)))); }
-        else { highp vec2 w=vec2(s.k==4,s.k==5);
-          d=vec2(dot(w,texture(F1,u+vec2(e.x,0)).xw-texture(F1,u-vec2(e.x,0)).xw),dot(w,texture(F1,u+vec2(0,e.y)).xw-texture(F1,u-vec2(0,e.y)).xw)); }
-        highp float f=pow(own,.4); s.g=d*.4*f/(own*2.*uGrid.x); s.f=f; s.cov=edge(f,s.g); } } }
+        // Where strangers overlap, one stands in front of the other, whole.
+        under=s.k; highp float most=own;
+        for(int k=0;k<under;k++){ highp float f=k<4?a[k]:b.x; if(f<${solid}) continue;
+          s.k=k; own=f; skin(s,u,own); if(s.cov>0.) break; s.k=under; own=most; }
+        if(s.cov==0.) skin(s,u,own); } } }
   // Opaque blob interior overwrites the background: skip room light, night and shadow.
   if(s.cov<1.){
     highp float d=box(p-3.5,vec2(3.61),.1);
@@ -153,6 +160,7 @@ void main(){ highp vec2 p=vP; o=vec4(0);
       over(ink,dots(p,smoothstep(.40,.62,g)*.85,${turn(0.7)},16.)*.6);
       if(h>.47) over(ink,smoothstep(.47,.6,h)*.45); } }
   if(s.cov>0.){
+    if(s.k!=under) over(uPal[under],1.);
     finish(s,u,a,b,own); vec3 c=body(p,s), line=mix(ink,vec3(1.,.93,.6),s.film);
     vec2 v=p*uLamp.xy+uLamp.zw-.5;
     over(c*(.982+.026*hash(gl_FragCoord.xy))*(1.-.16*smoothstep(.4,.85,length(v*vec2(.8,1.)))),s.cov);

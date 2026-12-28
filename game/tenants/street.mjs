@@ -228,6 +228,7 @@ export class Street {
       job.ripe = game.ripe()
       job.next(game.level)
       this.enter(v, m)
+      if (game.odd.has('tv')) game.odd.use('tv', 5.5, 1)
     }
     if (this.near < 1) {
       this.near = min(1, this.near + dt / 0.9)
@@ -247,7 +248,7 @@ export class Street {
 
     if (game.calm && !this.calm) job.ripe = game.ripe()
     this.calm = game.calm
-    const rate = game.waiting || game.paused || game.over || game.paid() || this.away ? 0 : game.ticking ? 1 : 0.4, due = this.sure && this.best(this.offer), was = job.time
+    const rate = game.waiting || game.paused || game.over || game.paid() || this.away ? 0 : (game.ticking ? 1 : 0.4) * (game.odd.has('tv') ? 0.7 : 1), due = this.sure && this.best(this.offer), was = job.time
     job.tick(dt * rate, !!due && job.judge(due.kind, due.n) > 0)
     if (job.rule === 'shift') this.view = job.view()
     if (job.time < 3 && floor(job.time * 2) < floor(was * 2)) sound.one('tick', 5, 0.35, 1.3)

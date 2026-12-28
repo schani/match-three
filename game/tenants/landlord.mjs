@@ -1,4 +1,5 @@
 // The Landlord. He sits on the roof with his watch and his bill, helps himself to tenants and spits out new ones.
+// Every fifth lease his mother takes his place.
 // v: x, w (stage), y (top), h (height), u (scale), cell, left, t, dt, look(x, y) => gaze, dusk, wind, wet
 import { TAU, badge, clamp, cover, ink, keep, mix, oval, paper, pink, star, text, white } from './draw.mjs'
 import { Face, pick } from './rig.mjs'
@@ -6,12 +7,13 @@ import { HOUR } from './game.mjs'
 import { kinds } from './families.mjs'
 import { isBust } from './guests.mjs'
 import { dim, shade } from './light.mjs'
+import { OPEN, SHUT, SORE, drawArm } from './arm.mjs'
 const { sin, cos, abs, min, max, PI, hypot, exp } = Math, rand = (a, b) => a + Math.random() * (b - a)
 const ease = (t) => ((t = clamp(t)), t * t * (3 - 2 * t))
 const back = (t) => 1 + 2.9 * (t - 1) ** 3 + 1.9 * (t - 1) ** 2
 const STAMP = 0.42 // seconds until the stamp comes down on a paid bill
 const BREATH = 2.9 // seconds, asleep
-const lilac = '#cb8ad6', gold = '#ffc629', red = '#ff3b2e', scale = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24]
+const gold = '#ffc629', red = '#ff3b2e', scale = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24]
 const levelOpt = { font: 'Shrikhand' }, scoreOpt = { fill: '#137a62' }, stamp = '#d3203a', stampOpt = { fill: stamp, line: 0 }, goalOpt = { align: 'left', fill: ink }
 const flushK = [1, 0.78, 0.55], bloodA = [2.6, 3.1, 3.6], dropC = ['#e4f3ff', '#9fe6ff', '#ffc4ee'], tipF = [-0.37, -0.13, 0.13, 0.36]
 const plasterX = [-0.13, 0.13, -0.37, 0.36], plasterY = [0.12, 0.1, -0.04, -0.06], plasterR = [0.25, -0.2, -0.35, 0.3]
@@ -133,6 +135,9 @@ export class Landlord {
     Object.assign(this, kit)
     this.face = new Face('bored')
     this.until = 0 // seconds the current mood holds
+    this.mother = false // who is up there now
+    this.tagged = 0 // the price tag on the bill: 0 … 1
+    this.tagAt = [0, 0, 0]
     this.open = this.feed = this.chew = 0
     this.squash = this.lean = this.sink = 0
     this.swing = this.beat = 0
@@ -165,6 +170,9 @@ export class Landlord {
     // Tenants are spat out of the mouth, fanned toward their columns, and never from inside the house, even when he ducks.
     this.source = (x, n) => ({ x: 3.5 + rand(-0.45, 0.45), y: min(-0.5, this.lip ?? -0.6), vx: (x - 3) * 5, vy: 5 - abs(x - 3) * 2.4, size: 0.4, wait: 0.12 + n * 0.055 })
   }
+  voice(name, x, gain, rate = 1) {
+    this.sound.one(name, x, gain, rate * (this.mother ? 1.45 : 1))
+  }
   on(name, d) {
     const { sound } = this
     if (name === 'launch' && isBust(d)) {
@@ -176,7 +184,7 @@ export class Landlord {
     } else if (name === 'launch') {
       this.squash = -0.09
       this.feed = 0.16
-      if (Math.random() < 0.4) sound.one('landlord-spit', 3.5, 0.32, rand(0.85, 1.15))
+      if (Math.random() < 0.4) this.voice('landlord-spit', 3.5, 0.32, rand(0.85, 1.15))
     }
     if (name === 'pop' && !this.game.nap) this.feel(d.n > 3 || d.chain > 1 ? pick(['shock', 'fume', 'uhoh']) : pick(['side', 'smug', 'suspect', 'yuck']), 1.1)
     if (name === 'pay') {
@@ -184,11 +192,14 @@ export class Landlord {
       this.coming[d.kind] += d.list.length
       d.list.forEach((b, i) => this.boom.send({ kind: d.kind, seed: b.seed, x: b.cx, y: b.cy, wait: 0.03 + i * 0.07, to: () => this.slots[d.kind], done: () => this.cash(d.kind) }))
     }
+    if (name === 'fed') (this.chew = 1.3), this.feel('bliss', 1.8), this.voice('landlord-chew', 3.5, 0.8)
+    if (name === 'bribe') this.feel('starry', 1.8), (this.feed = 0.7)
+    if (name === 'whim') (this.coming[d.was] = 0), (this.flip = 0), (this.sting[d.kind] = 1), this.feel('snoot', 2), this.voice('landlord-ahem', 3.5, 0.8)
     if (name === 'nope') this.feel(pick(['laugh', 'smug']), 1.2)
     if (name === 'reach') {
       this.feel('lick', 1.4)
-      sound.one('landlord-chuckle', d.b.cx, 0.55, rand(0.92, 1.08))
-      setTimeout(() => sound.one('landlord-reach', d.b.cx, 0.4), 700)
+      this.voice('landlord-chuckle', d.b.cx, 0.55, rand(0.92, 1.08))
+      setTimeout(() => this.voice('landlord-reach', d.b.cx, 0.4), 700)
     }
     if (name === 'ouch') {
       if (this.paw) {
@@ -200,7 +211,7 @@ export class Landlord {
       this.squash = -0.12
       this.swingv = 6
       this.feel('cry', 1.8)
-      sound.one('landlord-ouch', d.cx, 0.9)
+      this.voice('landlord-ouch', d.cx, 0.9)
     }
     if (name === 'snatch') {
       this.feel('smug', 2.6)
@@ -213,15 +224,15 @@ export class Landlord {
     }
     if (name === 'gulp') {
       this.squash = 0.07
-      if (!this.game.over) (this.chew = 1.3), sound.one('landlord-chew', 3.5, 0.8), this.feel('bliss', 1.8)
+      if (!this.game.over) (this.chew = 1.3), this.voice('landlord-chew', 3.5, 0.8), this.feel('bliss', 1.8)
     }
     if (name === 'win') {
       this.feel('shock', 0.8)
       this.after = 'sulk'
       for (let i = 0, n = min(12, Math.ceil(d.time / 3)); i < n; i++) this.coins.push({ age: -0.35 - i * 0.09, bow: rand(20, 60) })
-      setTimeout(() => sound.one('landlord-sulk', 3.5, 0.8), 500)
+      setTimeout(() => this.voice('landlord-sulk', 3.5, 0.8), 500)
     }
-    if (name === 'lose') this.feel('starry', 9), sound.one('landlord-feast', 3.5, 0.9)
+    if (name === 'lose') this.feel('starry', 9), this.voice('landlord-feast', 3.5, 0.9)
     if (name === 'end') this.squash = -0.16, this.feel('bliss', 3), sound.one('thing-burp', 3.5, 1)
     if (name === 'restart') this.for = this.money = this.coins.length = 0
   }
@@ -245,18 +256,19 @@ export class Landlord {
       sound.one('tick', 6, 0.6)
       return
     }
-    if (this.game.nap) return (this.wobblev = 5), sound.one('landlord-snore', 3.5, 0.5, 1.2)
+    if (this.tagged > 0.8 && hypot(x - this.tagAt[0], y - this.tagAt[1]) < this.tagAt[2]) return void this.game.odd.bribe((x - v.left) / v.cell, (y - v.y - v.h) / v.cell)
+    if (this.game.nap) return (this.wobblev = 5), this.voice('landlord-snore', 3.5, 0.5, 1.2)
     const { x: fx, y: fy, W, H } = this.shape, dx = (x - fx) / W, dy = (y - fy) / H
     if (abs(dx) > 0.42) return
     if (abs(dx) < 0.15 && abs(dy + 0.42) < 0.2) {
       this.squash = 0.1
       this.feel(pick(['dizzy', 'fume', 'shock']), 1)
-      return sound.one('landlord-honk', 3.5, 0.8, rand(0.9, 1.15))
+      return this.voice('landlord-honk', 3.5, 0.8, rand(0.9, 1.15))
     }
     const eye = abs(abs(dx) - 0.165) < 0.09 && abs(dy + 0.585) < 0.14
     this.squash = eye ? -0.08 : 0.14
     this.feel(eye ? 'cry' : pick(['fume', 'angry', 'giggle', 'shock']), 1.3)
-    sound.one(eye ? 'landlord-ouch' : 'landlord-mad', 3.5, 0.6, rand(1, 1.15))
+    this.voice(eye ? 'landlord-ouch' : 'landlord-mad', 3.5, 0.6, rand(1, 1.15))
   }
   // Seconds, moods and money.
   live(v) {
@@ -290,21 +302,21 @@ export class Landlord {
       for (const q of this.coins) if ((q.age += dt) >= 0.5) sound.one('coin', 1, 0.35, 0.8 * 2 ** (scale[(this.run = min(scale.length - 1, this.run + 1))] / 12))
       this.coins = this.coins.filter((q) => q.age < 0.5)
     }
-    this.money = abs(game.score - this.money) < 1 ? game.score : this.money + (game.score - this.money) * (1 - exp(-dt * 7))
+    this.money = abs(game.money - this.money) < 1 ? game.money : this.money + (game.money - this.money) * (1 - exp(-dt * 7))
     if (ticking && !nap && Math.ceil(now) !== Math.ceil(was) && now < was) {
       const late = clamp(1 - now / 12)
       this.beat = late ? 1 : 0.35
       this.swingv += (now % 2 < 1 ? 1 : -1) * (0.25 + 2.6 * late)
       sound.one('tick', 6, 0.05 + 0.5 * late, Math.ceil(now) % 2 ? 1 : 0.84)
     }
-    if (was >= HOUR / 2 && now < HOUR / 2) this.feel('suspect', 2.4), sound.one('landlord-ahem', 3.5, 0.6), (this.glance = 1.6)
-    if (was >= 12 && now < 12) this.feel('fume', 2.4), sound.one('landlord-mad', 3.5, 0.6), (this.glance = 1.2)
+    if (was >= HOUR / 2 && now < HOUR / 2) this.feel('suspect', 2.4), this.voice('landlord-ahem', 3.5, 0.6), (this.glance = 1.6)
+    if (was >= 12 && now < 12) this.feel('fume', 2.4), this.voice('landlord-mad', 3.5, 0.6), (this.glance = 1.2)
     this.glance = max(0, (this.glance || 0) - dt)
     this.beat = max(0, this.beat - dt * 4)
     this.swingv += (-this.swing * 60 - this.swingv * 2.2) * dt; this.swing += this.swingv * dt
     this.dialv += (((game.over && game.paid() ? 0 : now / HOUR) - this.dial) * 90 - this.dialv * 13) * dt; this.dial += this.dialv * dt
     if (!nap && this.dozed) this.feel('shock', 1), sound.one('snap', 3.5, 0.5), (this.drops = 1e-6), (this.snore = 0)
-    if (nap && (this.snore -= dt) < 0) (this.snore = BREATH), sound.one('landlord-snore', 3.5, 0.45)
+    if (nap && (this.snore -= dt) < 0) (this.snore = BREATH), this.voice('landlord-snore', 3.5, 0.45)
     // In with the snore, out into the bubble.
     const q = nap ? 1 - this.snore / BREATH : 0
     this.breath = q < 0.36 ? 1 - ease(q / 0.36) : ease((q - 0.36) / 0.6)
@@ -320,7 +332,11 @@ export class Landlord {
     }
     const leanGoal = lost ? 0.2 : 0.11 * anger + (game.reach ? 0.03 : 0) - (nap ? 0.03 : 0)
     this.leanv += ((leanGoal - this.lean) * 50 - this.leanv * 11) * dt; this.lean += this.leanv * dt
-    this.sinkv += (((won ? 0.3 : 0) - this.sink) * 40 - this.sinkv * 9) * dt; this.sink += this.sinkv * dt
+    this.has('sleeve') // on its way before he needs it
+    // One goes down, the other comes up.
+    const swap = !game.over && this.mother !== game.odd.boss
+    if (swap && this.has(game.odd.boss ? 'mother' : 'landlord') && this.sink > 0.98) (this.mother = game.odd.boss), this.mother && this.voice('landlord-ahem', 3.5, 0.9), this.feel(this.mother ? 'snoot' : 'sulk', 2.5)
+    this.sinkv += (((swap ? 1.05 : won ? 0.3 : 0) - this.sink) * 40 - this.sinkv * 9) * dt; this.sink += this.sinkv * dt
     this.squashv += (-this.squash * 420 - this.squashv * 15) * dt; this.squash += this.squashv * dt
     this.chew = max(0, this.chew - dt)
     let hasSrc = false
@@ -334,7 +350,7 @@ export class Landlord {
     cover(c, this.art.dusk, sky)
     dim(c, sky, v.dusk * 0.85)
     this.live(v)
-    const { game, face } = this, { u } = v, img = this.art.landlord, prey = game.reach?.b
+    const { game, face } = this, { u } = v, img = this.mother ? this.art.mother : this.art.landlord, prey = game.reach?.b
     // Eyes on the prize, then on the watch, then on you.
     const cx = v.x + v.w / 2, fy = v.y + v.h * 0.4
     if (prey || this.glance) {
@@ -354,12 +370,14 @@ export class Landlord {
     c.scale(sx, sy)
     c.drawImage(img, -W / 2, -H, W, H)
     // How long you have been living here.
-    text(c, game.level, 0.0405 * W, -0.878 * H, W * 0.042, levelOpt)
+    if (this.mother) text(c, game.level, 0.002 * W, -0.847 * H, W * 0.036, levelOpt)
+    else text(c, game.level, 0.0405 * W, -0.878 * H, W * 0.042, levelOpt)
     this.features(c, v, W, H)
     c.restore()
     this.lip = (foot - 0.155 * H * sy - v.y - v.h) / v.cell
     dim(c, sky, v.dusk * 0.3)
     this.bill(c, v, u)
+    this.tag(c, v, u)
     this.watch(c, v, u)
     this.purse(c, u)
   }
@@ -510,6 +528,23 @@ export class Landlord {
     }
     c.restore()
   }
+  // What it costs to have him forget three of them. It shows once you can pay.
+  tag(c, v, u) {
+    const { game } = this, { odd } = game
+    this.tagged = clamp(this.tagged + (odd.bribable && this.flip >= 1 ? v.dt : -v.dt) * 4)
+    if (!this.tagged) return
+    const { tag } = this.art, w = 47 * u, h = (w * tag.height) / tag.width, x = v.x + 82 * u, y = v.y + 84 * u, goal = game.goals.reduce((m, g) => (g.left > m.left ? g : m)), a = 0.12 + 0.05 * sin(v.t * 2.1)
+    this.tagAt = [x - h * 0.6 * sin(a), y + h * 0.6 * cos(a), w * 0.75]
+    c.save()
+    c.translate(x, y)
+    c.rotate(a)
+    c.scale(back(this.tagged), back(this.tagged))
+    c.drawImage(tag, -w / 2, 0, w, h)
+    text(c, '$' + odd.price.toLocaleString('en'), 0, h * 0.62, 15 * u, scoreOpt)
+    text(c, '−3', -9 * u, h * 0.81, 14 * u)
+    badge(c, goal.kind, 9 * u, h * 0.81, 16 * u)
+    c.restore()
+  }
   purse(c, u) {
     for (const q of this.coins) {
       if (q.age < 0) continue
@@ -636,55 +671,39 @@ export class Landlord {
     c.quadraticCurveTo(0, y - 0.02, r * 1.05, y - tip)
     c.stroke()
   }
-  // His hand in the house, in cells. It lets go of the roof, comes down between two columns and closes from the side.
+  // His hand in the house, in cells. It lets go of the roof, comes down on somebody's head and closes.
   over(c, v) {
     const { game } = this, r = game.reach, wide = v.w / v.cell
     let p = this.paw
     if (r && p?.b !== r.b) {
-      const q = Math.floor(r.b.hx), d = q === 0 ? -1 : q === 6 ? 1 : q < 4 ? 1 : -1, s = p?.s || (r.b.hx - d * 0.5 > 3.5 ? 1 : -1)
       if (p?.b.pull) p.b.pull = null
-      p = this.paw = { x: 0, y: 0, out: 0, turn: 0, ...p, b: r.b, d, s, k: 0, hurt: 0 }
+      p = this.paw = { x: 0, y: 0, out: 0, ...p, b: r.b, s: p?.s || (r.b.hx > 3.5 ? 1 : -1), k: 0, hurt: 0 }
     }
     if (!p) return
-    const { b, d, s } = p, taken = game.taken.includes(b), home = [3.5 + s * wide * 0.405, 0.05]
-    let to = home
+    const { b, s } = p, taken = game.taken.includes(b), home = [3.5 + s * wide * 0.405, 0.4]
     if (p.hurt) p.hurt += v.dt
     if (r) {
-      to = [b.cx - d * 0.52, b.cy + 0.05 * sin(v.t * 2.3)]
       p.k = 0.75 * clamp((r.t - 0.25) / 0.65) ** 1.5 + 0.25 * clamp((r.t - 0.92) / 0.08)
       // He has got hold of some skin already.
-      if (p.k > 0.05) b.pull = { x: b.cx - d * 0.3, y: b.cy, dx: -d * (0.05 + 0.2 * p.k) * (1 + 0.3 * sin(v.t * 13)), dy: 0.05 * sin(v.t * 9) }
+      if (p.k > 0.05) b.pull = { x: b.cx, y: b.cy - 0.3, dx: 0.05 * sin(v.t * 9), dy: -(0.05 + 0.2 * p.k) * (1 + 0.3 * sin(v.t * 13)) }
     } else {
       b.pull = null
-      p.k = max(0.2, p.k - v.dt * 5)
-      if (taken) (to = [b.cx - d * 0.4, b.cy]), (p.k = 1)
+      p.k = taken ? 1 : max(0.2, p.k - v.dt * 5)
     }
     p.out = clamp(p.out + (r || taken ? 1 : -1) * v.dt * (r ? 0.9 : p.hurt ? 3.2 : 1.5))
     if (!p.out) return void (this.paw = null)
-    p.turn += ((r || taken ? 1 : 0) - p.turn) * (1 - exp(-v.dt * 9))
-    if (r || taken) (p.x = to[0]), (p.y = to[1])
+    if (r || taken) (p.x = b.cx), (p.y = b.cy - 0.12 + 0.05 * sin(v.t * 2.3))
     // Up over the edge, then down, along the same way back.
-    const e = ease(p.out), side = ease(p.out * 1.7), x = mix(home[0], p.x, side) + (p.hurt ? 0.07 * sin(p.hurt * 60) * e : 0), y = mix(home[1], p.y, e * e) - 0.75 * sin(PI * e) * (1 - 0.6 * e), size = mix(wide * 0.17, 0.96, e)
-    const edge = 3.5 + s * (wide / 2 + 0.3), over = min(-0.75, y - 0.9), sway = 0.1 * sin(v.t * 1.9)
+    const e = ease(p.out), side = ease(p.out * 1.7), x = mix(home[0], p.x, side) + (p.hurt ? 0.07 * sin(p.hurt * 60) * e : 0), y = mix(home[1], p.y, e * e) - 0.75 * sin(PI * e) * (1 - 0.6 * e)
+    const edge = 3.5 + s * (wide / 2 + 0.3), shut = p.k > 0.5 && !p.hurt
     c.save()
-    c.lineCap = c.lineJoin = 'round'
-    for (const [w, color, off] of [[0.33, ink, 0], [0.26, lilac, 0], [0.05, '#f3c9f5', -0.06]]) {
-      c.strokeStyle = color
-      c.lineWidth = w * min(1, p.out * 6)
-      c.beginPath()
-      c.moveTo(edge, -0.25 + off)
-      c.bezierCurveTo(mix(edge, x, 0.35), over + off, x + off + sway, over, x + off, y - (off ? 0.4 : 0.02))
-      c.stroke()
-    }
-    // The same fingers that hold on to the roof. They stretch as they close.
-    const img = this.art.hand, w = size, h = ((w * img.height) / img.width) * mix(1, 0.62 + 0.75 * p.k + 0.03 * sin(v.t * 11) * (1 - p.k), p.turn)
-    c.translate(x, y)
-    c.rotate((-d * PI * p.turn) / 2)
-    c.globalAlpha = 0.35
-    c.drawImage(shade(img), -w / 2 + d * 0.05, -0.12 + 0.05, w, h)
-    c.globalAlpha = 1
-    c.drawImage(img, -w / 2, -0.12, w, h)
-    if (p.hurt) this.throb(c, w, h * 0.5 - 0.12, h, v.t)
+    c.beginPath()
+    c.rect(3.5 - wide / 2, -9, wide, 20)
+    c.clip()
+    drawArm(c, (name) => this.art[name], {
+      from: [edge, 0.1], elbow: [mix(edge, x, 0.4) + 0.05 * sin(v.t * 1.9), min(-0.7, y - 2.2)], tip: [x, y], palm: mix(1.1, 0.95, e), flip: -s,
+      pose: p.hurt ? SORE : shut ? SHUT : OPEN, squeeze: shut ? 1 + 0.04 * sin(v.t * 11) : 1 - 0.3 * p.k + 0.05 * sin(v.t * 7), wide: 0.61 * min(1, 0.4 + p.out * 5), shade,
+    })
     c.restore()
   }
   // Four sore fingertips.

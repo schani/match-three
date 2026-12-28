@@ -70,6 +70,7 @@ export const powers = {
     yield* over(0.75, (t, dt) => ((b.size = 1 + 0.42 * ease(t)), g.world.shove(x, y, -70 * dt, 2.2)))
     const hit = g.idle().filter((o) => Math.abs(o.hx - x) < w || Math.abs(o.hy - y) < w)
     g.grab(a, hit)
+    a.r = 0.4
     g.cue(a, 'sing')
     yield* over(1.7, (t, dt) => {
       a.r = 0.4 + 8.6 * t

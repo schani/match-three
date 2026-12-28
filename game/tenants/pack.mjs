@@ -1,5 +1,6 @@
 // Pack pictures and sounds into the few files the page fetches: dist/art, dist/sounds and their index, files.json.
 import sharp from 'sharp'
+import { wares } from './surprises.mjs'
 import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 const here = (p) => new URL(p, import.meta.url).pathname
 const dist = '../../dist/'
@@ -11,9 +12,12 @@ const sheets = {
   props: ['barrel', 'sack', 'watch', 'notes'],
   ...Object.fromEntries(foes.map((n) => [n, [n + 0, n + 1, n + 2]])),
   guests: ['baloney', 'donna', 'babushka', 'achoo', 'octavia', 'bruno', 'watt', 'gulp', 'leon', 'pym', 'disco', 'lou', 'gramps', 'bust0', 'bust1', 'bust2', 'bag0', 'bag1', 'bag2'],
+  arm: ['sleeve', 'claw', 'pinch', 'sore'],
+  finds: ['cat0', 'cat1', 'cat2', 'parcel', 'dial', 'medal', 'tag', 'slat', 'pull', 'lift', 'plate', 'lens', ...Object.keys(wares).map((n) => 'ware-' + n)],
 }
+sheets.flats = ['office', 'school', 'parlour', 'kitchen', 'suite', 'dressing', 'mail', 'cellar', 'works', 'attic', 'velvet', 'teal'].map((n) => 'flat-' + n)
 const scales = { hand: 0.55, rooms: 0.62, guests: 0.55 }
-const backs = new Set(['dusk', 'street', 'alley', 'park', 'hall'])
+const backs = new Set(['dusk', 'street', 'alley', 'park', 'hall', 'shop', 'flats', 'roof', 'page'])
 for (const d of [dist + 'art', dist + 'sounds']) rmSync(here(d), { recursive: true, force: true }), mkdirSync(here(d), { recursive: true })
 
 const art = {}, jobs = []

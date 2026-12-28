@@ -3,3 +3,4 @@ node_modules/
 tools/*.queue.json
 .DS_Store
 .cache/
+.hegel/

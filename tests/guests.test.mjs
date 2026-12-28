@@ -169,7 +169,7 @@ test('Every rent paid offers two guests, a higher rent, and breaks all busts', (
     g.goals.forEach((q) => (q.left = 0))
     run(g, 40, () => g.level === level)
     assert.equal(g.level, level)
-    assert.ok(!g.busts().length && (sum() > owed || level > 10))
+    assert.ok(!g.busts().length && (sum() > owed || level > 10 || level % 5 === 1)) // his mother asks for more
     const { kinds: two } = g.offer, before = g.guests().length
     two.forEach((k) => offered.add(k))
     assert.equal(new Set(two).size, 2)

@@ -102,6 +102,17 @@ export class Body {
     this.wet = 0
     this.measure()
   }
+  // Elsewhere at once, at rest, in another size.
+  place(x, y, size) {
+    const k = size / this.size
+    for (let i = 0; i < M2; i += 2) {
+      this.x[i] = x + (this.x[i] - this.cx) * k
+      this.x[i + 1] = y + (this.x[i + 1] - this.cy) * k
+    }
+    this.v.fill(0)
+    this.size = size
+    this.measure()
+  }
   measure() {
     const { x, v, q, box } = this
     let cx = 0, cy = 0, vx = 0, vy = 0
@@ -239,6 +250,19 @@ function touch(a, b, reach, stiff, cohesion, io, jo) {
   boxes[jo] = lx0; boxes[jo + 1] = ly0; boxes[jo + 2] = lx1; boxes[jo + 3] = ly1
 }
 
+// Outlines tangled deep inside each other pull no way in particular, so the bodies slide apart whole.
+function part(a, b) {
+  const dx = a.cx - b.cx, dy = a.cy - b.cy, d = Math.sqrt(dx * dx + dy * dy) + 1e-6, lap = 0.32 * (a.size + b.size) - d
+  if (lap <= 0) return
+  const px = (dx / d) * lap * 0.04, py = (dy / d) * lap * 0.04
+  for (let i = 0; i < M2; i += 2) {
+    a.x[i] += px
+    a.x[i + 1] += py
+    b.x[i] -= px
+    b.x[i + 1] -= py
+  }
+}
+
 const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x)
 export class World {
   constructor(n) {
@@ -367,6 +391,7 @@ export class World {
         if (a.partner === b) stiff = 0.12
         const epad = glue ? 0.2 : reach > 0 ? reach : 0
         if (boxes[io] > boxes[jo + 2] + epad || boxes[jo] > boxes[io + 2] + epad || boxes[io + 1] > boxes[jo + 3] + epad || boxes[jo + 1] > boxes[io + 3] + epad) continue
+        if (reach > 0 && a.partner !== b) part(a, b)
         touch(a, b, reach, stiff, glue, io, jo)
         touch(b, a, reach, stiff, glue, jo, io)
         p0 = boxes[io] - padA; p1 = boxes[io + 1] - padA; p2 = boxes[io + 2] + padA; p3 = boxes[io + 3] + padA

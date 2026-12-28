@@ -1,8 +1,10 @@
-import { Game, HOUR, N, options } from './game.mjs'
+import { Game, HOUR, N } from './game.mjs'
 import { FIRST, kinds } from './families.mjs'
-import { BAG, BUST, guests, isBag, isBust, isGuest, isTenant, isWall } from './guests.mjs'
+import { BAG, BUST, GIFT, guests, isBag, isBust, isGift, isGuest, isTenant, isWall } from './guests.mjs'
 import { Show } from './show.mjs'
 import { Hall } from './hall.mjs'
+import { Shop } from './shop.mjs'
+import { Finds, drawParcel } from './finds.mjs'
 import { Mind, Face, pick } from './rig.mjs'
 import { drawFace, faceDirty, clamp, mix, print, white, xray } from './draw.mjs'
 import { guestBody, guestPose } from './costumes.mjs'
@@ -14,12 +16,13 @@ import { Street } from './street.mjs'
 import { bustOf, drawBust, glance } from './bust.mjs'
 import { bagOf, drawBag, drawFlies } from './bag.mjs'
 import { createMenu } from './menu.mjs'
+import { createBook } from './book.mjs'
 import { Light, shade } from './light.mjs'
 import { Rooms } from './rooms.mjs'
 import { Limbs, gloves } from './limbs.mjs'
 import { Weather } from './weather.mjs'
 import { createSound } from './sound.mjs'
-import { pictures } from './files.mjs'
+import { file, pictures } from './files.mjs'
 import { tune } from './soft.mjs'
 import { row } from '../engine.mjs'
 import { animate, gameCanvas, waterScale } from '../timing.mjs'
@@ -34,7 +37,7 @@ const store = (k, v) => {
 Object.assign(tune, { melt: 0.95, softness: 0.55, bounce: 0.55 })
 let auto = false
 const sound = createSound(), limbs = new Limbs(), weather = new Weather(sound)
-let landlord, street, rooms, show, hall, menu
+let landlord, street, rooms, show, hall, shop, finds, menu, book
 const gentle = matchMedia('(prefers-reduced-motion: reduce)').matches
 let muted = !!store('opt')?.mute
 const buzz = (p) => navigator.vibrate?.(p)
@@ -62,6 +65,7 @@ const board = new Game((name, x, d, b) => {
       if (d > 7) board.world.shove(x, b.cy + 0.5, 2.4, 1.6), rooms.rattle(x, b.cy, 1.2), buzz(40), gentle || (boom.speed[1] += 14 * d)
       return
     }
+    if (isGift(b)) return sound.one('bag-land', x, clamp(d / 24, 0.1, 0.5), 1.7)
     if (isBag(b)) return sound.one('bag-land', x, clamp(d / 24, 0.1, 0.5), 1.2)
     sound.play('land', x, { speed: d })
     b.mind?.stir('land', 0.55, 3)
@@ -69,7 +73,7 @@ const board = new Game((name, x, d, b) => {
   if (name === 'win' || name === 'lose') {
     sound.one(name, 3.5, 0.6)
     buzz(name === 'win' ? [30, 50, 30, 50, 90] : 220)
-    if (name === 'win') hall.ready(board.bench.slice(0, 2)), sound.one('cheer', 3.5, 0.9), hop(3.5, 7, 4, 1), (party = 2.4), kinds.forEach((k) => sound.band.hire(k, 6))
+    if (name === 'win') hall.ready(board.bench.slice(0, 2)), shop.ready(), sound.one('cheer', 3.5, 0.9), hop(3.5, 7, 4, 1), (party = 2.4), kinds.forEach((k) => sound.band.hire(k, 6))
     for (const b of board.world.bodies) b.mind?.feel(name === 'win' ? pick(['starry', 'laugh', 'whee', 'love']) : pick(['scream', 'cry', 'shock', 'scared']), 3, 9)
   }
   if (name === 'reach') sound.say(d.b.kind, 'fear', x, 0.6)
@@ -109,9 +113,14 @@ const board = new Game((name, x, d, b) => {
     for (const b of board.world.bodies) for (let i = 1; i < b.v.length; i += 2) b.v[i] -= 5 + 9 * Math.exp((b.cy - 7) * 0.5)
     for (const b of board.world.bodies) b.mind?.stir('hit', 1.6, 5)
   }
-  if (name === 'offer') letGo(), (wish = picked = null), hall.call(d)
+  if (name === 'shop' || name === 'offer') letGo(), (wish = picked = null)
+  if (name === 'shop') shop.call(d)
+  // The shop closes before the doors open.
+  if (name === 'offer' && !board.odd.shop) hall.call(d)
+  if (name === 'shopped' && board.offer) hall.call(board.offer)
   if (name === 'restart') {
     hall.off()
+    shop.off()
     street.pictures.filter((k) => !street.needs.includes(k)).forEach(kit.forget)
     street = Object.assign(new Street(kit), { shown: 1 })
     boom.couriers.length = hops.length = party = 0
@@ -121,12 +130,14 @@ const board = new Game((name, x, d, b) => {
   }
   landlord?.on(name, d, x)
   street?.on(name, d, x)
-  if (name === 'end') buzz(180), menu.end()
+  finds?.on(name, d, x)
+  if (name === 'end') store('heir', board.odd.heir), buzz(180), menu.end()
 })
 const boom = new Boom(board.world)
 
 function burst(x, { n, chain, y, group }) {
   if (group.kind === BAG) return show.rubbish(x, y), rooms.rattle(x, y, 1), buzz(40)
+  if (group.kind === GIFT) return finds.torn(x, y), rooms.rattle(x, y, 0.6)
   if (group.kind === BUST) return show.crumble(x, y), rooms.rattle(x, y, 1), buzz(60)
   const solo = group.list.length === 1, power = Math.sqrt(n / 3)
   rooms.rattle(x, y, power)
@@ -203,7 +214,7 @@ while (!innerWidth || !innerHeight) await new Promise((ok) => setTimeout(ok, 8))
 const small = Math.min(innerWidth, innerHeight * 0.62) * Math.min(devicePixelRatio || 1, 2) <= 900
 const art = pictures(ART, small)
 // Drawn at about their own size: no smaller copies.
-for (const k of ['dusk', 'street', 'alley', 'park', 'hall', 'landlord']) art[k].plain = true
+for (const k of ['dusk', 'street', 'alley', 'park', 'hall', 'landlord', 'shop', 'mother']) art[k].plain = true
 await Promise.all(["20px 'Shrikhand'", "20px 'Bangers'"].map((f) => document.fonts.load(f, 'A1')))
 stage.warm('Bangers', "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!?$,'abcdefghiklmnoprstuvwyz.♪♫✓")
 stage.warm('Shrikhand', '0123456789')
@@ -262,6 +273,8 @@ const targets = {
 const kit = { art, game: board, sound, boom, has: (name) => !!stage.find(art[name]), forget: (name) => stage.forget(art[name]), target: (name) => targets[name]() }
 show = new Show({ ...kit, rooms })
 hall = new Hall({ ...kit, show, body: (c, b, dark) => visitor(c, b, dark) })
+shop = new Shop(kit)
+finds = new Finds({ ...kit, show })
 landlord = new Landlord(kit)
 board.source = landlord.source
 street = new Street(kit)
@@ -278,7 +291,7 @@ document.addEventListener('visibilitychange', () => {
   sound.rest(document.hidden)
   if (!document.hidden) return
   saveGame()
-  menu.open()
+  if (!book.on) menu.open()
 })
 menu = createMenu({
   board, sound, store, keep: saveGame,
@@ -288,7 +301,32 @@ menu = createMenu({
     sound.toggle()
     store('opt', { mute: muted })
   },
+  lore: () => book.open(),
+  cutout,
 })
+book = createBook({
+  art, sound,
+  owned: () => board.odd.owned,
+  left: () => menu.open(),
+})
+$('shut').prepend(cutout('tag', 76))
+// A small picture for the screens over the game.
+function cutout(name, height) {
+  const c = document.createElement('canvas'), img = art[name]
+  c.height = height * 2
+  c.width = Math.round((c.height * img.width) / img.height)
+  c.style.height = height + 'px'
+  const { sheet = img, x = 0, y = 0 } = img
+  c.done = file(sheet.path, true).then(createImageBitmap).then((all) => {
+    const k = all.width / sheet.width
+    c.getContext('2d').drawImage(all, x * k, y * k, img.width * k, img.height * k, 0, 0, c.width, c.height)
+    all.close()
+    return c
+  })
+  return c
+}
+// Pictures for the style sheet.
+for (const name of ['plate', 'page']) cutout(name, art[name].height / 2).done.then((c) => c.toBlob((b) => document.documentElement.style.setProperty('--' + name, `url(${URL.createObjectURL(b)})`)))
 
 // ---- pointer
 let hand = null, picked = null, wish = null
@@ -306,14 +344,18 @@ element.addEventListener('pointerdown', (e) => {
   // The newest finger counts, whatever the others rest on.
   if (hand) lift()
   element.setPointerCapture(e.pointerId)
+  if (shop.near(...point(e))) return (hand = { id: e.pointerId, zone: 'shop' }), shop.press(...point(e))
   const z = zone(e)
   if (z) {
     hand = { id: e.pointerId, zone: z, x: e.clientX, y: e.clientY }
     ;(z === 'top' ? landlord : street).tap(e.clientX, e.clientY, { ...v, ...area[z] })
     return
   }
+  if (shop.on) return (hand = { id: e.pointerId, zone: 'shop' }), shop.press(...point(e))
   if (hall.on) return (hand = { id: e.pointerId, zone: 'stage' }), hall.press(...point(e))
   if (board.over) return
+  const { ring } = board.odd, [px, py] = point(e)
+  if (ring && Math.hypot(ring.x - px, ring.y - py) < 0.8) return board.odd.answer()
   wish = null
   touch(e.pointerId, ...point(e))
 })
@@ -321,7 +363,7 @@ element.addEventListener('pointerdown', (e) => {
 function touch(id, x, y) {
   const far = (b) => Math.hypot(b.cx - x, b.cy - y), i = board.hit(x, y)
   const body = board.idle().filter((b) => far(b) < 0.62).sort((a, b) => far(a) - far(b))[0]
-  if (body && isWall(body)) return knock(body), (hand = picked = null)
+  if (body && board.blocked(body)) return knock(body), (hand = picked = null)
   hand = body || i >= 0 ? { id, i, body, x, y, px: x, py: y, early: true } : null
   settle()
 }
@@ -344,6 +386,8 @@ function take(id, i, x, y) {
 }
 // Marble does not care; rubbish wobbles.
 function knock(b) {
+  if (board.odd.holds(b)) return finds.hiss(), buzz(30)
+  if (isGift(b)) return board.push(b, 0, -3), sound.play('squeeze', b.cx), buzz(12)
   if (isBag(b)) return board.push(b, 0, -2.5), sound.one('bag-land', b.cx, 0.3, 1.5), buzz(12)
   sound.one('bust-tap', b.cx, 0.6, 0.92 + 0.16 * b.seed)
   buzz(12)
@@ -361,7 +405,7 @@ function pull() {
     const a = aim(hand)
     if (!a) return
     const wall = board.cells[a.j]
-    if (wall && isWall(wall)) {
+    if (wall && board.blocked(wall)) {
       if (a.d < 0.3) return
       const { body } = hand
       letGo()
@@ -383,6 +427,7 @@ element.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'mouse' || hand?.id === e.pointerId) v.hand = [e.clientX, e.clientY]
   if (hand?.id !== e.pointerId) return
   if (hand.zone === 'stage') hall.press(...point(e))
+  if (hand.zone === 'shop') shop.press(...point(e))
   if (hand.zone) return
   ;[hand.px, hand.py] = point(e)
   if (!hand.early) pull()
@@ -391,6 +436,7 @@ element.addEventListener('pointerup', (e) => {
   if (hand?.id !== e.pointerId) return
   if (hand.zone) {
     if (hand.zone === 'stage') hall.release()
+    if (hand.zone === 'shop' && shop.on) shop.release()
     hand = null
     if (e.pointerType !== 'mouse') v.hand = null
     return
@@ -399,7 +445,7 @@ element.addEventListener('pointerup', (e) => {
   lift()
 })
 function lift() {
-  hall.held = null
+  hall.held = shop.held = null
   const { swap, i, body, zone } = hand, a = aim(hand), d = swap ? (hand.wide ? hand.px - hand.x : hand.py - hand.y) * hand.way : 0
   letGo()
   if (zone) return
@@ -416,7 +462,7 @@ function lift() {
 }
 element.addEventListener('pointercancel', () => {
   if (hand?.swap) board.release(hand.swap, false)
-  hall.held = null
+  hall.held = shop.held = null
   letGo()
   v.hand = null
 })
@@ -550,6 +596,12 @@ function feel(dt) {
 const marble = (c, b) => drawBust(c, b, art[bustOf(b)], glance(b, focus[0], focus[1], v.t), b.group && !b.group.still ? clamp(b.group.t) : 0, b.shock ? shade(art[bustOf(b)], white) : null)
 const thing = (c, b) => {
   if (isBust(b)) return marble(c, b)
+  if (isGift(b)) {
+    c.save()
+    place(c, b.frame, b.cx, b.cy, 1)
+    drawParcel(c, b, b.shock ? shade(art.parcel, white) : art.parcel, v.t)
+    return c.restore()
+  }
   c.save()
   place(c, b.frame, b.cx, b.cy, 1)
   drawBag(c, b, b.shock ? shade(art[bagOf(b)], white) : art[bagOf(b)], v.t)
@@ -671,7 +723,7 @@ const limbsDrawArg = { bodies: null, groups: null, t: 0, wind: 0 }
 function step(dt) {
   settle()
   if (hand?.body && !hand.early && !hand.swap) {
-    if (!board.idle().includes(hand.body)) touch(hand.id, hand.px, hand.py)
+    if (!board.idle().includes(hand.body)) (hand.body.pull = null), touch(hand.id, hand.px, hand.py)
     else if (!hand.body.air) pull()
   }
   if (wish) {
@@ -712,12 +764,14 @@ function tick(dt) {
   v.wind = weather.wind
   v.wet = weather.wet
   // Night falls with the hour. Paid up, every light is on; put out, none. Somebody new gets the spotlight.
-  const debut = board.offer || board.acts.some((a) => a.id === 'debut'), night = debut ? 0.95 : board.paid() ? 0 : board.over ? 1 : 0.85 * clamp(1 - board.time / HOUR) + 0.15 * weather.wet
+  tune.gravity = board.odd.twist === 'moon' ? 18 : 42
+  const debut = board.offer || board.odd.shop || board.acts.some((a) => a.id === 'debut'), night = debut ? 0.95 : board.paid() ? 0 : board.over ? 1 : 0.85 * clamp(1 - board.time / HOUR) + 0.15 * weather.wet
   v.dusk += (night - v.dusk) * (1 - Math.exp(-dt * (debut ? 7 : board.over || board.paid() ? 3 : 1.6)))
+  shop.step(dt)
   hall.step(dt, v.look(v.left + 3.5 * v.cell, v.top + 3 * v.cell))
   feel(dt)
   offer(dt)
-  if (boom.hold <= 0) show.step(dt)
+  if (boom.hold <= 0) show.step(dt), finds.step(dt)
   rooms.step(dt, board.paid() || board.over > 0)
   if (board.level !== lease) {
     lease = board.level
@@ -735,11 +789,13 @@ function tick(dt) {
 }
 function play(dt) {
   rest += dt
+  if (auto && shop.on) return rest > 0.6 && shop.t > 0.6 ? ((rest = 0), shop.list.some((w, i) => !w.q.sold && w.q.price <= board.money && (shop.buy(i), true)) || shop.leave()) : undefined
   if (auto && hall.on) return hall.take(Math.random() < 0.5 ? 0 : 1)
   if (!auto || rest < 0.5 || board.over || board.groups.length || board.swaps.length || board.acts.length) return
   const guest = pick(board.guests())
   if (guest && Math.random() < 0.4 && board.call(guest)) return (rest = 0)
-  const list = options(board.kinds(true))
+  if (board.odd.ring) board.odd.answer()
+  const list = board.ways(true)
   if (!list.length) return
   const { a, b } = pick(list), swap = board.begin(a, b, Math.random() < 0.5 ? 1 : -1)
   if (swap) board.release(swap, true)
@@ -797,12 +853,14 @@ function render() {
   rooms.back(c, Math.min(v.dt, 1 / 30))
   boom.back(c)
   show.back(c)
+  finds.back(c)
   lamps.begin(w, h)
   rooms.light(lamps, v)
   landlord.light(lamps, T)
   street.light(lamps, B)
   boom.light(lamps, v, board.groups)
   show.light(lamps, v)
+  finds.light(lamps, v)
   if (!gentle) lamps.glow(v.x + v.w / 2, 0, h * 0.7, '#cfd8ff', weather.flash * 0.8)
   c.between(drawBlobs)
   c.setTransform(dpr * cell, 0, 0, dpr * cell, left * dpr, top * dpr)
@@ -814,8 +872,10 @@ function render() {
   limbsDrawArg.wind = weather.gust
   limbs.draw(c, limbsDrawArg)
   show.front(c)
+  finds.front(c, v)
   landlord.over(c, T)
   hall.draw(c)
+  shop.draw(c)
   for (const { id, b } of board.acts) if (id === 'debut') (b.mind ??= new Mind(b.kind)).face.set(show.face(b)), b.mind.face.step(v.dt), visitor(c, b)
   weather.front(c)
   c.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -876,6 +936,7 @@ function frame(now) {
   usual += (ms - usual) * 0.1
   const move = Math.abs(due - usual) > usual * 0.6 ? due : usual + (due - usual) * 0.15
   due -= move
+  if (book.on) return sound.band.update(), book.frame(move / 1000)
   tick(move / 1000)
   play(move / 1000)
   render()
@@ -883,11 +944,13 @@ function frame(now) {
   govern(ms, performance.now() - start)
 }
 const kept = store('game')
+board.odd.heir = store('heir') || []
+board.odd.owned = [...board.odd.heir]
 if (kept && board.restore(kept)) (lease = board.level), menu.open()
 await compiled(stage.gl)
 last = performance.now()
 globalThis.squish = {
-  board, show, tune, boom, sound, v, area, menu, rooms, weather, limbs, page,
+  board, show, finds, shop, tune, boom, sound, v, area, menu, book, rooms, weather, limbs, page,
   get hand() { return hand },
   landlord, get hall() { return hall },
   get street() { return street },
